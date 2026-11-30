@@ -31,6 +31,17 @@ export interface UpdateUserRequest {
   status?: 'active' | 'suspended' | 'inactive'
 }
 
+/** Counts shown on the platform user management page. */
+export interface UserStats {
+  totalUsers: number
+  activeUsers: number
+  radiologists: number
+  healthcareStaff: number
+  awaitingVerification: number
+  loggedInLast30Days: number
+  verifiedRadiologists: number
+}
+
 export class UsersService {
   static async getUsers(filters?: UserFilters): Promise<ApiResponse<User[]>> {
     return apiClient.get<User[]>(API_ENDPOINTS.USERS.LIST, { params: filters })
@@ -76,22 +87,6 @@ export class UsersService {
     return apiClient.get<LoginHistoryItem[]>(API_ENDPOINTS.USERS.LOGIN_HISTORY(id))
   }
 
-  static async getUserStats(): Promise<ApiResponse<{
-    totalUsers: number
-    activeLastMonth: number
-    licensedProfessionals: number
-    facilityUsers: number
-    pendingVerification: number
-  }>> {
-    return apiClient.get<{
-      totalUsers: number
-      activeLastMonth: number
-      licensedProfessionals: number
-      facilityUsers: number
-      pendingVerification: number
-    }>('/users/stats')
-  }
-
   static async batchSuspend(userIds: string[], reason?: string): Promise<ApiResponse<void>> {
     return apiClient.post<void>('/users/batch-suspend', {
       user_ids: userIds,
@@ -106,23 +101,7 @@ export class UsersService {
     })
   }
 
-  static async getUserStats(): Promise<ApiResponse<{
-    totalUsers: number
-    activeUsers: number
-    radiologists: number
-    healthcareStaff: number
-    awaitingVerification: number
-    loggedInLast30Days: number
-    verifiedRadiologists: number
-  }>> {
-    return apiClient.get<{
-      totalUsers: number
-      activeUsers: number
-      radiologists: number
-      healthcareStaff: number
-      awaitingVerification: number
-      loggedInLast30Days: number
-      verifiedRadiologists: number
-    }>('/users/stats')
+  static async getUserStats(): Promise<ApiResponse<UserStats>> {
+    return apiClient.get<UserStats>('/users/stats')
   }
 }
