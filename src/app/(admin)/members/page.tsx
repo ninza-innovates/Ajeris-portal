@@ -48,6 +48,8 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useDebounce } from '@/hooks/use-debounce'
+import type { UserStatus } from '@/lib/api/types'
+import { resolvePaginationMeta } from '@/lib/api/utils/pagination'
 import {
   Pagination,
   PaginationContent,
@@ -63,7 +65,7 @@ export default function MembersPage() {
   const router = useRouter()
   const [searchQuery, setSearchQuery] = useState('')
   const [filterRole, setFilterRole] = useState<string>('all')
-  const [filterStatus, setFilterStatus] = useState<string>('all')
+  const [filterStatus, setFilterStatus] = useState<UserStatus | 'all'>('all')
   const [page, setPage] = useState(1)
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
@@ -86,7 +88,10 @@ export default function MembersPage() {
 
   const { data: membersResponse, isLoading, error } = useMembers(filters)
   const members = membersResponse?.data || []
-  const meta = membersResponse?.meta
+  const pagination = resolvePaginationMeta(membersResponse, {
+    defaultLimit: 20,
+    totalFallback: members.length,
+  })
 
   const handleDelete = async () => {
     if (!selectedMemberId) return
@@ -108,9 +113,9 @@ export default function MembersPage() {
     }
   }
 
-  const handleToggleStatus = async (memberId: string, currentStatus: string) => {
+  const handleToggleStatus = async (memberId: string, currentStatus: UserStatus) => {
     try {
-      if (currentStatus === 'active') {
+      if (currentStatus === 'Active') {
         await suspendMember.mutateAsync(memberId)
         toast({
           title: 'Member suspended',
@@ -145,46 +150,48 @@ export default function MembersPage() {
     }
   }
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (status: UserStatus) => {
     switch (status) {
-      case 'active':
+      case 'Active':
         return <Badge variant="success">Active</Badge>
-      case 'suspended':
+      case 'Suspended':
         return <Badge variant="destructive">Suspended</Badge>
-      case 'invited':
+      case 'Invited':
         return <Badge variant="warning">Invited</Badge>
-      case 'inactive':
+      case 'Inactive':
         return <Badge variant="secondary">Inactive</Badge>
-      default:
-        return <Badge variant="outline">{status}</Badge>
+      case 'Locked':
+        return <Badge variant="destructive">Locked</Badge>
+      case 'Pending':
+        return <Badge variant="warning">Pending</Badge>
     }
   }
 
   const stats = [
     {
       title: 'Total Members',
-      value: meta?.total || 0,
+      value: pagination.total,
       icon: Users,
       color: 'text-blue-600',
       bgColor: 'bg-blue-100',
     },
     {
       title: 'Active',
-      value: members.filter(m => m.status === 'active').length,
+      value: members.filter(m => m.status === 'Active').length,
       icon: UserCheck,
       color: 'text-green-600',
       bgColor: 'bg-green-100',
     },
     {
       title: 'Suspended',
-      value: members.filter(m => m.status === 'suspended').length,
+      value: members.filter(m => m.status === 'Suspended').length,
       icon: UserX,
       color: 'text-red-600',
       bgColor: 'bg-red-100',
     },
     {
       title: 'Pending Invites',
-      value: members.filter(m => m.status === 'invited').length,
+      value: members.filter(m => m.status === 'Invited').length,
       icon: Mail,
       color: 'text-yellow-600',
       bgColor: 'bg-yellow-100',
@@ -251,13 +258,15 @@ export default function MembersPage() {
             <select
               className="px-3 py-2 border rounded-lg text-sm"
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
+              onChange={(e) => setFilterStatus(e.target.value as UserStatus | 'all')}
             >
               <option value="all">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="suspended">Suspended</option>
-              <option value="invited">Invited</option>
-              <option value="inactive">Inactive</option>
+              <option value="Active">Active</option>
+              <option value="Suspended">Suspended</option>
+              <option value="Invited">Invited</option>
+              <option value="Inactive">Inactive</option>
+              <option value="Locked">Locked</option>
+              <option value="Pending">Pending</option>
             </select>
             {(searchQuery || filterRole !== 'all' || filterStatus !== 'all') && (
               <Button
@@ -383,7 +392,7 @@ export default function MembersPage() {
                               onClick={() => handleToggleStatus(member.id, member.status)}
                               disabled={member.role === 'SUPER_ADMIN'}
                             >
-                              {member.status === 'active' ? (
+                              {member.status === 'Active' ? (
                                 <>
                                   <Ban className="mr-2 h-4 w-4" />
                                   Suspend Member
@@ -395,7 +404,7 @@ export default function MembersPage() {
                                 </>
                               )}
                             </DropdownMenuItem>
-                            {member.status === 'invited' && (
+                            {member.status === 'Invited' && (
                               <DropdownMenuItem>
                                 <Mail className="mr-2 h-4 w-4" />
                                 Resend Invitation
@@ -424,11 +433,11 @@ export default function MembersPage() {
           </div>
 
           {/* Pagination */}
-          {meta && meta.total > 0 && (
+          {pagination.total > 0 && (
             <div className="p-4 border-t">
               <div className="flex items-center justify-between">
                 <p className="text-sm text-gray-700">
-                  Showing {((page - 1) * meta.limit) + 1} to {Math.min(page * meta.limit, meta.total)} of {meta.total} members
+                  Showing {((page - 1) * pagination.limit) + 1} to {Math.min(page * pagination.limit, pagination.total)} of {pagination.total} members
                 </p>
                 <Pagination>
                   <PaginationContent>
@@ -438,7 +447,7 @@ export default function MembersPage() {
                         className={page === 1 ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
                       />
                     </PaginationItem>
-                    {[...Array(meta.totalPages)].map((_, i) => (
+                    {[...Array(pagination.totalPages)].map((_, i) => (
                       <PaginationItem key={i}>
                         <PaginationLink
                           onClick={() => setPage(i + 1)}
@@ -451,8 +460,8 @@ export default function MembersPage() {
                     ))}
                     <PaginationItem>
                       <PaginationNext
-                        onClick={() => setPage(p => Math.min(meta.totalPages, p + 1))}
-                        className={page === meta.totalPages ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
+                        onClick={() => setPage(p => Math.min(pagination.totalPages, p + 1))}
+                        className={page === pagination.totalPages ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
                       />
                     </PaginationItem>
                   </PaginationContent>
