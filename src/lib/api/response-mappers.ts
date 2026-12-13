@@ -68,60 +68,150 @@ export function mapApiDashboardStats(apiStats: any): DashboardStats {
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function textFrom(source: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = source[key]
+    if (typeof value === 'string' && value.trim() !== '') return value
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  }
+  return ''
+}
+
+function numberFrom(source: Record<string, unknown>, ...keys: string[]): number | undefined {
+  for (const key of keys) {
+    const value = source[key]
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value)
+      if (Number.isFinite(parsed)) return parsed
+    }
+  }
+  return undefined
+}
+
+function booleanFrom(source: Record<string, unknown>, ...keys: string[]): boolean | undefined {
+  for (const key of keys) {
+    const value = source[key]
+    if (typeof value === 'boolean') return value
+  }
+  return undefined
+}
+
+function labeledValue<T extends string>(
+  value: unknown,
+  labels: Record<string, T>,
+  fallback: T
+): T {
+  const key = String(value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return labels[key] ?? fallback
+}
+
+const ORGANIZATION_TYPES = {
+  hospital: 'Hospital',
+  clinic: 'Clinic',
+  imaging_center: 'Imaging Center',
+  private_practice: 'Private Practice',
+} as const
+
+const ORGANIZATION_STATUSES = {
+  active: 'Active',
+  suspended: 'Suspended',
+  pending: 'Pending',
+  inactive: 'Inactive',
+} as const
+
+const CONTRACT_STATUSES = {
+  active: 'Active',
+  expired: 'Expired',
+  pending: 'Pending',
+  none: 'None',
+} as const
+
+const BILLING_STATUSES = {
+  current: 'Current',
+  overdue: 'Overdue',
+  pending: 'Pending',
+} as const
+
+const ONBOARDING_STATUSES = [
+  'pending',
+  'credentialing',
+  'technical-setup',
+  'testing',
+  'live',
+  'suspended',
+] as const
+
+type OnboardingStatusLabel = (typeof ONBOARDING_STATUSES)[number]
+
+function onboardingFrom(value: string): OnboardingStatusLabel {
+  const normalized = value.trim().toLowerCase()
+  if ((ONBOARDING_STATUSES as readonly string[]).includes(normalized)) {
+    return normalized as OnboardingStatusLabel
+  }
+  return 'live'
+}
+
 /**
- * Maps API organization response to our Organization type
- * TEMPORARY: Backend returns different structure than frontend expects
+ * Maps an organization payload onto the admin portal organization shape.
+ *
+ * The API client renames snake_case keys to camelCase before callers map
+ * the body, and the detail request maps an organization that may already
+ * be mapped. Read both casings, plus nested address and contact objects,
+ * so street, counts, contract, and billing survive those passes.
  */
 export function mapApiOrganizationToOrganization(apiOrg: any): Organization {
-  // Capitalize type
-  const typeMap: Record<string, 'Hospital' | 'Imaging Center' | 'Clinic' | 'Private Practice'> = {
-    'hospital': 'Hospital',
-    'clinic': 'Clinic',
-    'imaging_center': 'Imaging Center',
-    'private_practice': 'Private Practice'
-  }
-  
+  const org: Record<string, unknown> = isPlainRecord(apiOrg) ? apiOrg : {}
+  const address = isPlainRecord(org.address) ? org.address : {}
+  const contact = isPlainRecord(org.contact) ? org.contact : {}
+  const explicitHl7 = booleanFrom(org, 'hl7InterfaceEnabled', 'hl7_interface_enabled')
+  const aeTitle = textFrom(org, 'aeTitle', 'ae_title')
+  const hl7Endpoint = textFrom(org, 'hl7Endpoint', 'hl7_endpoint')
+
   return {
-    id: String(apiOrg.id),
-    name: apiOrg.name,
-    type: typeMap[apiOrg.type?.toLowerCase()] || 'Hospital',
+    id: String(apiOrg?.id ?? ''),
+    name: apiOrg?.name,
+    type: labeledValue(org.type, ORGANIZATION_TYPES, 'Hospital'),
     address: {
-      street: apiOrg.address_line1 || '',
-      city: apiOrg.city || '',
-      state: apiOrg.state || '',
-      zip: apiOrg.zip_code || ''
+      street: textFrom(org, 'addressLine1', 'address_line1')
+        || textFrom(address, 'street', 'line1', 'addressLine1')
+        || (typeof org.address === 'string' ? org.address : ''),
+      city: textFrom(org, 'city') || textFrom(address, 'city'),
+      state: textFrom(org, 'state') || textFrom(address, 'state'),
+      zip: textFrom(org, 'zipCode', 'zip_code', 'zip') || textFrom(address, 'zip', 'zipCode', 'zip_code'),
     },
     contact: {
-      name: apiOrg.contact_name || 'Primary Contact',
-      email: apiOrg.email || '',
-      phone: apiOrg.phone || ''
+      name: textFrom(org, 'contactName', 'contact_name') || textFrom(contact, 'name') || 'Primary Contact',
+      email: textFrom(org, 'email', 'contactEmail') || textFrom(contact, 'email'),
+      phone: textFrom(org, 'phone', 'contactPhone') || textFrom(contact, 'phone'),
     },
-    status: apiOrg.status === 'active' ? 'Active' : 
-            apiOrg.status === 'suspended' ? 'Suspended' : 
-            apiOrg.status === 'pending' ? 'Pending' : 'Active',
-    contractStatus: apiOrg.contract_status || 'Active',
-    contractExpiry: apiOrg.contract_expiry,
-    userCount: apiOrg.user_count || 0,
-    studyCount: apiOrg.study_count || 0,
-    monthlyVolume: apiOrg.monthly_volume || 0,
-    billingStatus: apiOrg.billing_status || 'Current',
-    outstandingBalance: apiOrg.outstanding_balance || 0,
-    createdAt: apiOrg.created_at || new Date().toISOString(),
-    lastActivity: apiOrg.last_activity || apiOrg.updated_at || new Date().toISOString(),
-    // Technical fields
-    aeTitle: apiOrg.ae_title || '',
-    datastoreId: apiOrg.datastore_id || '',
-    hl7InterfaceEnabled: !!apiOrg.hl7_endpoint || !!apiOrg.ae_title,
-    hl7Endpoint: apiOrg.hl7_endpoint,
-    hl7Port: apiOrg.hl7_port,
-    hl7Version: apiOrg.hl7_version,
-    pacsSystem: apiOrg.pacs_system,
-    pacsAETitle: apiOrg.pacs_ae_title,
-    // Onboarding
-    onboardingStatus: apiOrg.onboarding_status || 'live',
-    onboardingStartDate: apiOrg.onboarding_start_date,
-    goLiveDate: apiOrg.go_live_date,
-    lastTestDate: apiOrg.last_test_date
+    status: labeledValue(org.status, ORGANIZATION_STATUSES, 'Active'),
+    contractStatus: labeledValue(org.contractStatus ?? org.contract_status, CONTRACT_STATUSES, 'Active'),
+    contractExpiry: textFrom(org, 'contractExpiry', 'contract_expiry', 'contractExpiryDate') || undefined,
+    userCount: numberFrom(org, 'userCount', 'user_count') ?? 0,
+    studyCount: numberFrom(org, 'studyCount', 'study_count') ?? 0,
+    monthlyVolume: numberFrom(org, 'monthlyVolume', 'monthly_volume') ?? 0,
+    billingStatus: labeledValue(org.billingStatus ?? org.billing_status, BILLING_STATUSES, 'Current'),
+    outstandingBalance: numberFrom(org, 'outstandingBalance', 'outstanding_balance') ?? 0,
+    createdAt: textFrom(org, 'createdAt', 'created_at') || new Date().toISOString(),
+    lastActivity: textFrom(org, 'lastActivity', 'last_activity', 'updatedAt', 'updated_at') || new Date().toISOString(),
+    aeTitle,
+    datastoreId: textFrom(org, 'datastoreId', 'datastore_id'),
+    hl7InterfaceEnabled: explicitHl7 ?? Boolean(hl7Endpoint || aeTitle),
+    hl7Endpoint: hl7Endpoint || undefined,
+    hl7Port: numberFrom(org, 'hl7Port', 'hl7_port'),
+    hl7Version: textFrom(org, 'hl7Version', 'hl7_version') || undefined,
+    pacsSystem: textFrom(org, 'pacsSystem', 'pacs_system') || undefined,
+    // snakeToCamel("pacs_ae_title") is pacsAeTitle, not pacsAETitle.
+    pacsAETitle: textFrom(org, 'pacsAETitle', 'pacsAeTitle', 'pacs_ae_title') || undefined,
+    onboardingStatus: onboardingFrom(textFrom(org, 'onboardingStatus', 'onboarding_status')),
+    onboardingStartDate: textFrom(org, 'onboardingStartDate', 'onboarding_start_date') || undefined,
+    goLiveDate: textFrom(org, 'goLiveDate', 'go_live_date') || undefined,
+    lastTestDate: textFrom(org, 'lastTestDate', 'last_test_date') || undefined,
   }
 }
 
