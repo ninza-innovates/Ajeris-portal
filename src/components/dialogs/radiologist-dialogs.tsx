@@ -28,6 +28,7 @@ import { Calendar } from '@/components/ui/calendar'
 import { Radiologist } from '@/types/radiologist'
 import { Calendar as CalendarIcon, Clock, User, Mail, Phone, Award } from 'lucide-react'
 import { useUpdateRadiologist } from '@/lib/api/hooks/use-radiologists'
+import { formatPatientName } from '@/lib/studies/study-record'
 import { useStudies } from '@/lib/api/hooks/use-studies'
 import { StudiesService } from '@/lib/api/services'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -286,7 +287,7 @@ export function AssignStudiesDialog({ radiologist, open, onOpenChange }: AssignS
                           <div>
                             <p className="font-medium">{study.description || study.studyDescription}</p>
                             <p className="text-sm text-muted-foreground">
-                              Patient: {study.patientName} ({study.patientId || study.mrn}) • {study.modality}
+                              Patient: {formatPatientName(study.patientName)} ({study.patientId || study.mrn}) • {study.modality}
                             </p>
                           </div>
                           <Badge variant={study.priority === 'STAT' ? 'destructive' : study.priority === 'Urgent' ? 'warning' : 'secondary'}>

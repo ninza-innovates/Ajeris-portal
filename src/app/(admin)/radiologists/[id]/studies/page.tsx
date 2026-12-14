@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { useRadiologist, useRadiologistStudies } from '@/lib/api/hooks/use-radiologists'
 import type { Radiologist } from '@/types/radiologist'
+import { formatPatientName } from '@/lib/studies/study-record'
 
 export default function RadiologistStudiesPage() {
   const params = useParams()
@@ -91,7 +92,7 @@ export default function RadiologistStudiesPage() {
 
   const filteredStudies = studies.filter((study: any) => {
     const matchesSearch = searchTerm === '' || 
-      study.patientName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      formatPatientName(study.patientName).toLowerCase().includes(searchTerm.toLowerCase()) ||
       study.patientId?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       study.description?.toLowerCase().includes(searchTerm.toLowerCase())
     
@@ -290,7 +291,7 @@ export default function RadiologistStudiesPage() {
                           <div className="grid grid-cols-1 md:grid-cols-4 gap-2 text-sm text-muted-foreground">
                             <div className="flex items-center gap-1">
                               <span className="font-medium">Patient:</span>
-                              <span>{study.patientName} ({study.patientId || study.mrn})</span>
+                              <span>{formatPatientName(study.patientName)} ({study.patientId || study.mrn})</span>
                             </div>
                             <div className="flex items-center gap-1">
                               <Calendar className="h-3 w-3" />

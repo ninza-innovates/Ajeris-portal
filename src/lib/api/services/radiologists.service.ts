@@ -1,7 +1,7 @@
 import { apiClient } from '../client'
 import { API_ENDPOINTS } from '../config'
 import { ApiResponse, Radiologist, RadiologistFilters, RadiologistOrganization, Study } from '../types'
-import { mapApiRadiologistToRadiologist, mapPaginatedResponse } from '../response-mappers'
+import { mapApiRadiologistToRadiologist, mapApiStudyToStudy, mapPaginatedResponse } from '../response-mappers'
 
 export interface RadiologistCredentials {
   npi: string
@@ -98,7 +98,18 @@ export class RadiologistsService {
   }
 
   static async getStudies(id: string): Promise<ApiResponse<Study[]>> {
-    return apiClient.get<Study[]>(API_ENDPOINTS.RADIOLOGISTS.STUDIES(id))
+    const response = await apiClient.get<any>(API_ENDPOINTS.RADIOLOGISTS.STUDIES(id))
+    const payload = response.data
+    const items = Array.isArray(payload)
+      ? payload
+      : payload && typeof payload === 'object' && Array.isArray(payload.data)
+        ? payload.data
+        : null
+    if (!items) return response as ApiResponse<Study[]>
+    return {
+      ...response,
+      data: items.map(mapApiStudyToStudy),
+    }
   }
 
   static async toggleAvailability(id: string): Promise<ApiResponse<void>> {

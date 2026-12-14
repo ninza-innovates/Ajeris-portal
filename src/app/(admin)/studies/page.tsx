@@ -4,6 +4,10 @@ import { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { useStudies, useStudyStats, useReassignStudy, useEscalateStudy, useFlagCompliance, useDeleteStudy, useExportStudies } from '@/hooks/use-studies'
 import { Study } from '@/types/study'
+import {
+  organizationFilterOption,
+  patientNameFrom,
+} from '@/lib/studies/study-record'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAuthStore } from '@/stores/auth-store'
 import { Button } from '@/components/ui/button'
@@ -108,16 +112,19 @@ export default function StudiesPage() {
     }
   }
 
-  // Get unique organizations for filter
+  // Organizations present on the loaded studies, not a fixed set of sample ids.
   const organizations = useMemo(() => {
-    const orgs = new Set<string>()
-    studies.forEach(study => {
-      if (study.organization?.name) {
-        orgs.add(study.organization.name)
-      }
-    })
-    return Array.from(orgs).sort()
-  }, [studies])
+    const byValue = new Map<string, string>()
+    for (const study of studies) {
+      const option = organizationFilterOption(study)
+      if (option) byValue.set(option.value, option.label)
+    }
+    if (filterOrg !== 'all' && !byValue.has(filterOrg)) {
+      byValue.set(filterOrg, filterOrg)
+    }
+    return Array.from(byValue, ([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+  }, [studies, filterOrg])
 
   const statsData = useMemo(() => [
     {
@@ -323,17 +330,16 @@ export default function StudiesPage() {
                 className="pl-10"
               />
             </div>
-            <select 
+            <select
               className="px-3 py-2 border rounded-lg text-sm"
               value={filterOrg}
               onChange={(e) => setFilterOrg(e.target.value)}
+              aria-label="Organization"
             >
               <option value="all">All Organizations</option>
-              <option value="NYC-001">NYC-001</option>
-              <option value="NYC-002">NYC-002</option>
-              <option value="CHI-001">CHI-001</option>
-              <option value="BOS-001">BOS-001</option>
-              <option value="LA-001">LA-001</option>
+              {organizations.map((org) => (
+                <option key={org.value} value={org.value}>{org.label}</option>
+              ))}
             </select>
             <select 
               className="px-3 py-2 border rounded-lg text-sm"
@@ -567,11 +573,11 @@ export default function StudiesPage() {
                     </td>
                     <td className="p-3 text-sm">{study.requestDate || study.createdAt}</td>
                     <td className="p-3 text-sm">{study.studyDate}</td>
-                    <td className="p-3 text-sm font-medium">{study.patientName?.last || study.patientName}</td>
-                    <td className="p-3 text-sm">{study.patientName?.first || ''}</td>
+                    <td className="p-3 text-sm font-medium">{patientNameFrom(study.patientName).last}</td>
+                    <td className="p-3 text-sm">{patientNameFrom(study.patientName).first}</td>
                     <td className="p-3 text-sm font-mono text-gray-600">{study.mrn || study.patientMRN}</td>
                     <td className="p-3 text-sm font-mono text-gray-600">{study.accession || study.accessionNumber}</td>
-                    <td className="p-3 text-sm text-center">{study.images || study.imageCount}</td>
+                    <td className="p-3 text-sm text-center">{study.imageCount ?? study.images ?? ''}</td>
                     <td className="p-3">
                       <div className="flex items-center gap-2">
                         {getStatusBadge(study.status)}
@@ -581,7 +587,7 @@ export default function StudiesPage() {
                     <td className="p-3 text-sm">{study.studyType || study.modality || 'N/A'}</td>
                     <td className="p-3 text-sm">{study.radiologist || study.assignedRadiologist?.name || 'Unassigned'}</td>
                     <td className="p-3 text-sm">{study.hospital || study.referringPhysician || 'N/A'}</td>
-                    <td className="p-3 text-sm text-gray-600">{study.organization || study.organizationId || 'N/A'}</td>
+                    <td className="p-3 text-sm text-gray-600">{organizationFilterOption(study)?.label || 'N/A'}</td>
                     <td className="p-3">{getBillingBadge(study.billingStatus)}</td>
                     <td className="p-3">
                       <div className="flex items-center gap-2">

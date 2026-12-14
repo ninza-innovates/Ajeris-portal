@@ -44,6 +44,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { ResumeViewer } from '@/components/radiologist/resume-viewer'
 import { Progress } from '@/components/ui/progress'
+import { formatPatientName } from '@/lib/studies/study-record'
 
 export default function RadiologistDetailPage() {
   const params = useParams()
@@ -413,7 +414,7 @@ export default function RadiologistDetailPage() {
                   {studies.slice(0, 10).map((study) => (
                     <div key={study.id} className="flex items-center justify-between border-b pb-4 last:border-0">
                       <div>
-                        <p className="font-medium">{study.patientName}</p>
+                        <p className="font-medium">{formatPatientName(study.patientName)}</p>
                         <p className="text-sm text-muted-foreground">
                           {study.modality} • {study.bodyPart}
                         </p>
