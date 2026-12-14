@@ -17,6 +17,14 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/components/ui/use-toast'
 import { format } from 'date-fns'
+import {
+  formatAge,
+  formatDateOfBirth,
+  formatPatientName,
+  organizationNameFrom,
+  personNameFrom,
+  recordText,
+} from '@/lib/studies/study-record'
 import { 
   ArrowLeft, 
   FileText, 
@@ -30,18 +38,13 @@ import {
   MessageSquare,
   Download,
   Eye,
-  History,
   FileImage,
   Loader2,
   Play,
   MonitorSpeaker,
   Shield,
-  FileDown,
   Activity,
   Stethoscope,
-  Phone,
-  Mail,
-  MapPin,
   Image as ImageIcon
 } from 'lucide-react'
 import {
@@ -246,28 +249,35 @@ export default function StudyDetailPage() {
     return colors[modality] || 'bg-gray-100 text-gray-800 border-gray-200'
   }
 
-  // Mock data for demonstration
+  const rawStudy = study as unknown as Record<string, unknown>
+  const dateOfBirth = recordText(rawStudy, 'dateOfBirth', 'dob')
+  const reportText = recordText(rawStudy, 'reportContent', 'reportText', 'report')
+  const clinicalHistory = recordText(rawStudy, 'clinicalHistory', 'indication')
+
   const mockStudy = {
     ...study,
-    accessionNumber: study?.accession || 'ACC001234',
-    patientName: study?.patientName ? 
-      `${study.patientName.first} ${study.patientName.last}` : 
-      'Jane Doe',
-    mrn: study?.mrn || 'MRN123456',
-    studyDate: study?.studyDate || study?.createdAt,
-    bodyPart: study?.bodyPart || 'Chest',
-    description: study?.studyDescription || 'CT Chest with Contrast',
-    referringPhysician: 'Dr. John Smith',
-    technologist: 'Sarah Johnson, RT',
-    studyInstance: '1.2.840.113654.2.55.123456789',
-    seriesCount: 4,
-    imageCount: study?.imageCount || 125,
-    studySize: '45.2 MB',
-    acquisitionTime: '14:32:15',
-    institutionName: study?.organizationName || study?.organization,
-    clinicalHistory: 'Chest pain, rule out pulmonary embolism',
-    reportStatus: 'Draft',
-    reportContent: 'Preliminary findings: No acute cardiopulmonary abnormality...',
+    accessionNumber: study.accession || study.id,
+    patientName: formatPatientName(study.patientName) || 'Unknown patient',
+    mrn: study.mrn || '—',
+    patientId: recordText(rawStudy, 'patientId') || '—',
+    dateOfBirth: formatDateOfBirth(dateOfBirth) || '—',
+    age: formatAge(dateOfBirth) || '—',
+    gender: recordText(rawStudy, 'gender', 'sex') || '—',
+    studyDate: study.studyDate || study.createdAt,
+    bodyPart: study.bodyPart || '—',
+    description: study.studyDescription || [study.modality, study.bodyPart].filter(Boolean).join(' ') || '—',
+    referringPhysician: personNameFrom(rawStudy.referringPhysician) || '—',
+    technologist: recordText(rawStudy, 'technologist') || '—',
+    studyInstance: recordText(rawStudy, 'studyInstanceUid', 'studyInstanceUID') || '—',
+    seriesCount: recordText(rawStudy, 'seriesCount') || '—',
+    imageCount: study.imageCount ?? '—',
+    studySize: recordText(rawStudy, 'studySize') || '—',
+    acquisitionTime: recordText(rawStudy, 'acquisitionTime') || '—',
+    institutionName: organizationNameFrom(study) || '—',
+    clinicalHistory: clinicalHistory || 'No clinical history on file.',
+    reportStatus: recordText(rawStudy, 'reportStatus') || 'No report',
+    reportContent: reportText,
+    assignee: recordText(rawStudy, 'assignedRadiologistName', 'radiologist') || personNameFrom(rawStudy.assignedRadiologist),
   }
 
   return (
@@ -302,7 +312,9 @@ export default function StudyDetailPage() {
                 </div>
                 <div className="flex items-center gap-1">
                   <Calendar className="h-4 w-4" />
-                  {format(new Date(mockStudy.studyDate), 'MMM d, yyyy')}
+                  {mockStudy.studyDate && !Number.isNaN(new Date(mockStudy.studyDate).getTime())
+                    ? format(new Date(mockStudy.studyDate), 'MMM d, yyyy')
+                    : '—'}
                 </div>
                 {getPriorityBadge(mockStudy.priority)}
               </div>
@@ -536,7 +548,11 @@ export default function StudyDetailPage() {
                   </div>
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">Study Date</p>
-                    <p className="mt-1 text-sm">{format(new Date(mockStudy.studyDate), 'MMM d, yyyy')}</p>
+                    <p className="mt-1 text-sm">
+                      {mockStudy.studyDate && !Number.isNaN(new Date(mockStudy.studyDate).getTime())
+                        ? format(new Date(mockStudy.studyDate), 'MMM d, yyyy')
+                        : '—'}
+                    </p>
                   </div>
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">Study Time</p>
@@ -582,19 +598,19 @@ export default function StudyDetailPage() {
                   </div>
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">Date of Birth</p>
-                    <p className="mt-1 text-sm">Jan 15, 1980</p>
+                    <p className="mt-1 text-sm">{mockStudy.dateOfBirth}</p>
                   </div>
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">Age</p>
-                    <p className="mt-1 text-sm">44 years</p>
+                    <p className="mt-1 text-sm">{mockStudy.age}</p>
                   </div>
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">Gender</p>
-                    <p className="mt-1 text-sm">Female</p>
+                    <p className="mt-1 text-sm">{mockStudy.gender}</p>
                   </div>
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">Patient ID</p>
-                    <p className="mt-1 font-mono text-sm">PID789012</p>
+                    <p className="mt-1 font-mono text-sm">{mockStudy.patientId}</p>
                   </div>
                 </div>
                 <Separator />
@@ -604,26 +620,12 @@ export default function StudyDetailPage() {
                     <Stethoscope className="h-4 w-4 text-muted-foreground" />
                     <span className="text-sm">{mockStudy.referringPhysician}</span>
                   </div>
-                  <div className="flex items-center gap-4 mt-2 text-sm text-muted-foreground">
-                    <div className="flex items-center gap-1">
-                      <Phone className="h-3 w-3" />
-                      (555) 123-4567
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Mail className="h-3 w-3" />
-                      dr.smith@hospital.com
-                    </div>
-                  </div>
                 </div>
                 <div>
                   <p className="text-sm font-medium text-muted-foreground mb-2">Institution</p>
                   <div className="flex items-center gap-2">
                     <Building className="h-4 w-4 text-muted-foreground" />
                     <span className="text-sm">{mockStudy.institutionName}</span>
-                  </div>
-                  <div className="flex items-center gap-1 mt-1 text-sm text-muted-foreground">
-                    <MapPin className="h-3 w-3" />
-                    123 Medical Center Drive, Healthcare City
                   </div>
                 </div>
               </CardContent>
@@ -638,48 +640,11 @@ export default function StudyDetailPage() {
               <CardDescription>Study series and images with thumbnails</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-6">
-                {/* Mock Series Data */}
-                {[
-                  { seriesNumber: 1, description: 'Localizer', images: 3, thickness: '5.0mm' },
-                  { seriesNumber: 2, description: 'Axial CT Chest', images: 45, thickness: '1.25mm' },
-                  { seriesNumber: 3, description: 'Coronal Reconstruction', images: 25, thickness: '2.5mm' },
-                  { seriesNumber: 4, description: 'Sagittal Reconstruction', images: 15, thickness: '2.5mm' },
-                ].map((series) => (
-                  <div key={series.seriesNumber} className="border rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-4">
-                      <div>
-                        <h4 className="font-medium">Series {series.seriesNumber}: {series.description}</h4>
-                        <p className="text-sm text-muted-foreground">
-                          {series.images} images • Slice thickness: {series.thickness}
-                        </p>
-                      </div>
-                      <div className="flex gap-2">
-                        <Button variant="outline" size="sm">
-                          <Eye className="h-4 w-4 mr-2" />
-                          View Series
-                        </Button>
-                        <Button variant="outline" size="sm">
-                          <Download className="h-4 w-4 mr-2" />
-                          Download
-                        </Button>
-                      </div>
-                    </div>
-                    
-                    {/* Mock Thumbnails */}
-                    <div className="grid grid-cols-8 gap-2">
-                      {Array.from({ length: Math.min(8, series.images) }).map((_, i) => (
-                        <div key={i} className="aspect-square bg-gray-900 rounded border-2 border-transparent hover:border-blue-500 cursor-pointer relative">
-                          <div className="absolute inset-0 bg-gradient-to-br from-gray-700 to-gray-900 rounded" />
-                          <div className="absolute bottom-1 left-1 text-xs text-white bg-black/50 px-1 rounded">
-                            {i + 1}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <p className="text-sm text-muted-foreground">
+                {typeof mockStudy.imageCount === 'number'
+                  ? `${mockStudy.imageCount} images on this study.`
+                  : 'Image series are not available for this study.'}
+              </p>
             </CardContent>
           </Card>
         </TabsContent>
@@ -712,36 +677,12 @@ export default function StudyDetailPage() {
                     </div>
                     
                     <div>
-                      <h4 className="font-medium mb-2">Technique</h4>
-                      <p className="text-sm">
-                        Helical CT of the chest was performed with IV contrast administration. 
-                        Images were obtained in the axial plane with multiplanar reconstructions.
-                      </p>
-                    </div>
-                    
-                    <div>
-                      <h4 className="font-medium mb-2">Findings</h4>
-                      <div className="text-sm space-y-2">
-                        <p>The lungs are clear bilaterally without evidence of consolidation, pneumothorax, or pleural effusion.</p>
-                        <p>The heart size is normal. No pericardial effusion.</p>
-                        <p>The mediastinal and hilar contours appear normal.</p>
-                        <p>No enlarged lymph nodes are identified.</p>
-                        <p>The pulmonary vasculature appears normal without evidence of pulmonary embolism.</p>
-                      </div>
-                    </div>
-                    
-                    <div>
-                      <h4 className="font-medium mb-2">Impression</h4>
-                      <p className="text-sm font-medium bg-green-50 border-l-4 border-green-400 p-3 rounded">
-                        No acute cardiopulmonary abnormality.
-                      </p>
-                    </div>
-                    
-                    <div className="pt-4 border-t">
-                      <div className="flex items-center justify-between text-sm text-muted-foreground">
-                        <span>Dictated by: Dr. Sarah Wilson, MD</span>
-                        <span>Draft created: {format(new Date(), 'MMM d, yyyy HH:mm')}</span>
-                      </div>
+                      <h4 className="font-medium mb-2">Report</h4>
+                      {mockStudy.reportContent ? (
+                        <p className="text-sm whitespace-pre-wrap">{mockStudy.reportContent}</p>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">No report has been filed for this study.</p>
+                      )}
                     </div>
                   </div>
                 </CardContent>
@@ -754,24 +695,7 @@ export default function StudyDetailPage() {
                   <CardTitle className="text-base">Report Status</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Images Reviewed</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Findings Documented</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-yellow-500" />
-                      <span className="text-sm">Pending Final Review</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-gray-400" />
-                      <span className="text-sm text-muted-foreground">Awaiting Signature</span>
-                    </div>
-                  </div>
+                  <p className="text-sm">{mockStudy.reportStatus}</p>
                   
                   <Separator />
                   
@@ -791,9 +715,10 @@ export default function StudyDetailPage() {
                   <Separator />
                   
                   <div>
-                    <p className="text-sm font-medium text-muted-foreground mb-2">Turnaround Time</p>
-                    <p className="text-sm">Target: 24 hours</p>
-                    <p className="text-sm text-green-600">Elapsed: 4.2 hours</p>
+                    <p className="text-sm font-medium text-muted-foreground mb-2">Report</p>
+                    <p className="text-sm text-muted-foreground">
+                      {mockStudy.reportContent ? 'A report is on file for this study.' : 'No report has been filed for this study.'}
+                    </p>
                   </div>
                 </CardContent>
               </Card>
@@ -813,112 +738,61 @@ export default function StudyDetailPage() {
                 <div className="relative">
                   <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-gray-200" />
                   
-                  {/* Mock workflow events */}
-                  {[
-                    {
-                      time: '2024-01-15 08:30:00',
-                      event: 'Study Received',
-                      description: 'DICOM images uploaded from modality',
-                      user: 'System',
-                      status: 'completed'
-                    },
-                    {
-                      time: '2024-01-15 08:32:15',
-                      event: 'Quality Check',
-                      description: 'Automated quality validation passed',
-                      user: 'QC System',
-                      status: 'completed'
-                    },
-                    {
-                      time: '2024-01-15 09:15:30',
-                      event: 'Assigned to Radiologist',
-                      description: 'Study assigned to Dr. Sarah Wilson based on specialty match',
-                      user: 'Auto-Assignment',
-                      status: 'completed'
-                    },
-                    {
-                      time: '2024-01-15 13:45:00',
-                      event: 'Reading Started',
-                      description: 'Dr. Wilson began preliminary review',
-                      user: 'Dr. Sarah Wilson',
-                      status: 'completed'
-                    },
-                    {
-                      time: '2024-01-15 14:20:00',
-                      event: 'Report Draft Created',
-                      description: 'Initial findings documented',
-                      user: 'Dr. Sarah Wilson',
-                      status: 'in-progress'
-                    },
-                    {
-                      time: 'Pending',
-                      event: 'Final Review',
-                      description: 'Awaiting final review and signature',
-                      user: 'Dr. Sarah Wilson',
-                      status: 'pending'
+                  {auditLog.length === 0 ? (
+                    <p className="pl-12 text-sm text-muted-foreground">No workflow history for this study.</p>
+                  ) : auditLog.map((entry, index) => {
+                    const event = entry as {
+                      id?: string
+                      event?: string
+                      action?: string
+                      description?: string
+                      details?: string
+                      user?: string
+                      userName?: string
+                      performedBy?: string
+                      timestamp?: string
+                      createdAt?: string
                     }
-                  ].map((event, index) => (
-                    <div key={index} className="relative flex items-start gap-4 pb-6">
-                      <div className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 ${
-                        event.status === 'completed' ? 'bg-green-100 border-green-500' :
-                        event.status === 'in-progress' ? 'bg-blue-100 border-blue-500' :
-                        'bg-gray-100 border-gray-300'
-                      }`}>
-                        {event.status === 'completed' ? (
-                          <CheckCircle className="h-4 w-4 text-green-500" />
-                        ) : event.status === 'in-progress' ? (
-                          <Clock className="h-4 w-4 text-blue-500" />
-                        ) : (
-                          <Clock className="h-4 w-4 text-gray-400" />
-                        )}
+                    const label = event.event || event.action || 'Update'
+                    const user = event.user || event.userName || event.performedBy || 'System'
+                    const details = event.details || event.description || ''
+                    const time = event.timestamp || event.createdAt
+                    const parsed = time ? new Date(time) : null
+                    const timeLabel = parsed && !Number.isNaN(parsed.getTime())
+                      ? format(parsed, 'MMM d, HH:mm')
+                      : '—'
+                    return (
+                    <div key={event.id || index} className="relative flex items-start gap-4 pb-6">
+                      <div className="relative z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 bg-gray-100 border-gray-300">
+                        <Clock className="h-4 w-4 text-gray-400" />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
-                          <h4 className="font-medium text-sm">{event.event}</h4>
-                          <span className="text-xs text-muted-foreground">
-                            {event.time !== 'Pending' ? format(new Date(event.time), 'MMM d, HH:mm') : 'Pending'}
-                          </span>
+                          <h4 className="font-medium text-sm">{label}</h4>
+                          <span className="text-xs text-muted-foreground">{timeLabel}</span>
                         </div>
-                        <p className="text-sm text-muted-foreground mt-1">{event.description}</p>
-                        <p className="text-xs text-muted-foreground mt-1">By: {event.user}</p>
+                        {details ? <p className="text-sm text-muted-foreground mt-1">{details}</p> : null}
+                        <p className="text-xs text-muted-foreground mt-1">By: {user}</p>
                       </div>
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
                 
-                {/* Assignment History */}
                 <Separator />
                 <div>
-                  <h4 className="font-medium mb-4">Assignment History</h4>
-                  <div className="space-y-3">
+                  <h4 className="font-medium mb-4">Assignment</h4>
+                  {mockStudy.assignee ? (
                     <div className="flex items-center justify-between p-3 border rounded-lg">
                       <div className="flex items-center gap-3">
                         <UserCheck className="h-4 w-4 text-green-500" />
-                        <div>
-                          <p className="font-medium text-sm">Dr. Sarah Wilson</p>
-                          <p className="text-xs text-muted-foreground">Chest Radiology Specialist</p>
-                        </div>
+                        <p className="font-medium text-sm">{mockStudy.assignee}</p>
                       </div>
-                      <div className="text-right">
-                        <p className="text-sm">Current Assignment</p>
-                        <p className="text-xs text-muted-foreground">Jan 15, 09:15</p>
-                      </div>
+                      <p className="text-sm">Current assignment</p>
                     </div>
-                    
-                    <div className="flex items-center justify-between p-3 border rounded-lg bg-gray-50">
-                      <div className="flex items-center gap-3">
-                        <History className="h-4 w-4 text-gray-400" />
-                        <div>
-                          <p className="font-medium text-sm text-muted-foreground">Auto-Assignment Pool</p>
-                          <p className="text-xs text-muted-foreground">Initial study queue</p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-sm text-muted-foreground">Previous</p>
-                        <p className="text-xs text-muted-foreground">Jan 15, 08:30</p>
-                      </div>
-                    </div>
-                  </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">This study is unassigned.</p>
+                  )}
                 </div>
               </div>
             </CardContent>
@@ -932,111 +806,30 @@ export default function StudyDetailPage() {
               <CardDescription>DICOM files, reports, and related documentation</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4">
-                {/* DICOM Files Section */}
-                <div>
-                  <h4 className="font-medium mb-3 flex items-center gap-2">
-                    <FileImage className="h-4 w-4" />
-                    DICOM Files
-                  </h4>
-                  <div className="space-y-2">
-                    {[
-                      { name: 'CT_CHEST_001.dcm', size: '12.4 MB', series: 'Series 1', images: 3 },
-                      { name: 'CT_CHEST_002.dcm', size: '28.7 MB', series: 'Series 2', images: 45 },
-                      { name: 'CT_CHEST_003.dcm', size: '15.2 MB', series: 'Series 3', images: 25 },
-                      { name: 'CT_CHEST_004.dcm', size: '8.9 MB', series: 'Series 4', images: 15 },
-                    ].map((file, index) => (
-                      <div key={index} className="flex items-center justify-between p-3 border rounded-lg hover:bg-gray-50">
-                        <div className="flex items-center gap-3">
-                          <FileImage className="h-5 w-5 text-blue-500" />
-                          <div>
-                            <p className="font-medium text-sm">{file.name}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {file.series} • {file.images} images • {file.size}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Button variant="ghost" size="sm">
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm">
-                            <Download className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                
-                <Separator />
-                
-                {/* Reports & Documents */}
-                <div>
-                  <h4 className="font-medium mb-3 flex items-center gap-2">
-                    <FileText className="h-4 w-4" />
-                    Reports & Documents
-                  </h4>
-                  <div className="space-y-2">
-                    {[
-                      { name: 'Preliminary_Report.pdf', type: 'Report', size: '156 KB', date: '2024-01-15' },
-                      { name: 'Prior_Study_Comparison.pdf', type: 'Comparison', size: '89 KB', date: '2024-01-10' },
-                      { name: 'Clinical_Notes.txt', type: 'Notes', size: '4 KB', date: '2024-01-15' },
-                    ].map((file, index) => (
-                      <div key={index} className="flex items-center justify-between p-3 border rounded-lg hover:bg-gray-50">
-                        <div className="flex items-center gap-3">
-                          <FileText className="h-5 w-5 text-green-500" />
-                          <div>
-                            <p className="font-medium text-sm">{file.name}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {file.type} • {file.size} • {format(new Date(file.date), 'MMM d, yyyy')}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Button variant="ghost" size="sm">
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm">
-                            <FileDown className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                
-                {files.length > 0 && (
-                  <>
-                    <Separator />
-                    <div>
-                      <h4 className="font-medium mb-3">Additional Files</h4>
-                      <div className="space-y-2">
-                        {files.map((file) => (
-                          <div key={file.id} className="flex items-center justify-between p-3 border rounded-lg">
-                            <div className="flex items-center gap-3">
-                              <FileImage className="h-5 w-5 text-muted-foreground" />
-                              <div>
-                                <p className="font-medium text-sm">{file.filename}</p>
-                                <p className="text-xs text-muted-foreground">
-                                  {file.type} • {file.size} bytes • {format(new Date(file.uploadedAt), 'MMM d, yyyy')}
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Button variant="ghost" size="sm">
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              <Button variant="ghost" size="sm">
-                                <Download className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        ))}
+              <div className="space-y-2">
+                {files.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No files are attached to this study.</p>
+                ) : files.map((file) => (
+                  <div key={file.id} className="flex items-center justify-between p-3 border rounded-lg">
+                    <div className="flex items-center gap-3">
+                      <FileImage className="h-5 w-5 text-muted-foreground" />
+                      <div>
+                        <p className="font-medium text-sm">{file.filename}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {file.type} • {file.size} bytes • {format(new Date(file.uploadedAt), 'MMM d, yyyy')}
+                        </p>
                       </div>
                     </div>
-                  </>
-                )}
+                    <div className="flex items-center gap-2">
+                      <Button variant="ghost" size="sm" aria-label={`View ${file.filename}`}>
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                      <Button variant="ghost" size="sm" aria-label={`Download ${file.filename}`}>
+                        <Download className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>
@@ -1141,7 +934,7 @@ export default function StudyDetailPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="standard">Standard CT Chest</SelectItem>
+                  <SelectItem value="standard">Standard</SelectItem>
                   <SelectItem value="emergency">Emergency/STAT Template</SelectItem>
                   <SelectItem value="comparison">With Prior Comparison</SelectItem>
                   <SelectItem value="custom">Custom Template</SelectItem>

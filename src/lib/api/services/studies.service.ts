@@ -1,6 +1,7 @@
 import { apiClient } from '../client'
 import { API_ENDPOINTS } from '../config'
 import { ApiResponse, Study, StudyFilters, AuditLog, StudyPriority } from '../types'
+import { mapApiStudyToStudy } from '../response-mappers'
 
 export interface StudyFile {
   id: string
@@ -22,13 +23,46 @@ export interface StudyEscalateRequest {
   reason: string
 }
 
+function studyItems(payload: unknown): unknown[] | null {
+  if (Array.isArray(payload)) return payload
+  if (payload && typeof payload === 'object') {
+    const record = payload as { data?: unknown; items?: unknown; results?: unknown }
+    if (Array.isArray(record.data)) return record.data
+    if (Array.isArray(record.items)) return record.items
+    if (Array.isArray(record.results)) return record.results
+  }
+  return null
+}
+
+function unwrapStudy(payload: unknown): unknown {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload
+  const record = payload as Record<string, unknown>
+  const nested = record.data
+  const outerIsStudy = 'id' in record || 'accession' in record || 'accessionNumber' in record || 'patientName' in record
+  if (!outerIsStudy && nested && typeof nested === 'object' && !Array.isArray(nested)) return nested
+  return payload
+}
+
 export class StudiesService {
   static async getStudies(filters?: StudyFilters): Promise<ApiResponse<Study[]>> {
-    return apiClient.get<Study[]>(API_ENDPOINTS.STUDIES.LIST, { params: filters })
+    const response = await apiClient.get<any>(API_ENDPOINTS.STUDIES.LIST, { params: filters })
+    const items = studyItems(response.data)
+    if (!items) return response as ApiResponse<Study[]>
+    return {
+      ...response,
+      data: items.map(mapApiStudyToStudy),
+    }
   }
 
   static async getStudy(id: string): Promise<ApiResponse<Study>> {
-    return apiClient.get<Study>(API_ENDPOINTS.STUDIES.DETAIL(id))
+    const response = await apiClient.get<any>(API_ENDPOINTS.STUDIES.DETAIL(id))
+    if (!response.data || typeof response.data !== 'object') {
+      return response as ApiResponse<Study>
+    }
+    return {
+      ...response,
+      data: mapApiStudyToStudy(unwrapStudy(response.data)),
+    }
   }
 
   static async updateStudy(id: string, data: Partial<Study>): Promise<ApiResponse<Study>> {

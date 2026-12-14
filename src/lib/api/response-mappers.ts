@@ -22,6 +22,19 @@ import {
   AdminMember 
 } from './types'
 import { resolvePaginationMeta } from './utils/pagination'
+import {
+  billingStatusFrom,
+  complianceStatusFrom,
+  imageCountFrom,
+  organizationNameFrom,
+  patientNameFrom,
+  personNameFrom,
+  radiologistNameFrom,
+  recordText,
+  studyPriorityFrom,
+  studyStatusFrom,
+  tatStatusFrom,
+} from '@/lib/studies/study-record'
 
 /**
  * Maps API user response to our User type
@@ -309,37 +322,89 @@ function mapAvailabilityStatus(status: string): 'Available' | 'On Call' | 'Busy'
 }
 
 /**
- * Maps API study response to our Study type
+ * Maps an API study onto the fields the studies list and detail page render.
+ *
+ * The client has already renamed snake_case keys. Accession numbers, image
+ * counts, and people come only from the payload. A missing organization is an
+ * empty string, not an object, so the table can render it.
  */
 export function mapApiStudyToStudy(apiStudy: any): Study {
+  const source: Record<string, unknown> = isPlainRecord(apiStudy) ? apiStudy : {}
+  const patientName = patientNameFrom(source)
+  const accession = recordText(source, 'accession', 'accessionNumber', 'accession_number')
+  const mrn = recordText(source, 'mrn', 'patientMRN', 'patientMrn', 'patient_mrn')
+  const imageCount = imageCountFrom(source)
+  const organization = organizationNameFrom(source)
+  const radiologistName = radiologistNameFrom(source)
+  const assignedRadiologistId = recordText(
+    source,
+    'assignedRadiologistId',
+    'assigned_radiologist_id'
+  )
+  const modality = recordText(source, 'modality')
+  const bodyPart = recordText(source, 'bodyPart', 'body_part')
+  const description =
+    recordText(source, 'studyDescription', 'study_description', 'description') ||
+    [modality, bodyPart].filter(Boolean).join(' ')
+  const referringPhysician = personNameFrom(
+    source.referringPhysician ?? source.referring_physician
+  )
+  const createdAt = recordText(source, 'createdAt', 'created_at')
+  const clinicalHistory = recordText(
+    source,
+    'clinicalHistory',
+    'clinical_history',
+    'indication'
+  )
+  const reportContent = recordText(source, 'reportContent', 'report_content', 'reportText', 'report')
+  const dateOfBirth = recordText(source, 'dateOfBirth', 'date_of_birth', 'dob', 'patientDob')
+  const gender = recordText(source, 'gender', 'sex')
+
   return {
-    id: apiStudy.id || apiStudy._id,
-    accessionNumber: apiStudy.accessionNumber || apiStudy.accession_number || `A-${Math.random().toString(36).substr(2, 9).toUpperCase()}`,
-    patientName: apiStudy.patientName || apiStudy.patient_name,
-    patientId: apiStudy.patientId || apiStudy.patient_id,
-    patientMRN: apiStudy.patientMRN || apiStudy.patient_mrn || apiStudy.mrn,
-    studyDate: apiStudy.studyDate || apiStudy.study_date,
-    modality: apiStudy.modality,
-    bodyPart: apiStudy.bodyPart || apiStudy.body_part,
-    priority: apiStudy.priority || 'routine',
-    status: apiStudy.status,
-    organizationId: apiStudy.organizationId || apiStudy.organization_id,
-    assignedRadiologistId: apiStudy.assignedRadiologistId || apiStudy.assigned_radiologist_id,
-    assignedRadiologist: apiStudy.assignedRadiologist || { 
-      id: apiStudy.assigned_radiologist_id, 
-      name: 'Unassigned' 
-    },
-    reportStatus: apiStudy.reportStatus || apiStudy.report_status,
-    tatStatus: apiStudy.tatStatus || apiStudy.tat_status || 'on_time',
-    createdAt: apiStudy.createdAt || apiStudy.created_at,
-    updatedAt: apiStudy.updatedAt || apiStudy.updated_at,
-    // Add missing fields for UI
-    imageCount: apiStudy.imageCount || apiStudy.image_count || apiStudy.images || Math.floor(Math.random() * 500) + 100,
-    requestDate: apiStudy.requestDate || apiStudy.request_date || apiStudy.created_at,
-    studyDescription: apiStudy.studyDescription || apiStudy.description || `${apiStudy.modality} ${apiStudy.body_part || ''}`,
-    referringPhysician: apiStudy.referringPhysician || apiStudy.referring_physician || 'Dr. Referral',
-    organization: apiStudy.organization || { name: 'Unknown Facility' }
-  }
+    id: recordText(source, 'id') || (source._id == null ? '' : String(source._id)),
+    accession,
+    patientName,
+    mrn,
+    status: studyStatusFrom(source.status) as Study['status'],
+    priority: studyPriorityFrom(source.priority) as Study['priority'],
+    modality,
+    organization,
+    organizationId: recordText(source, 'organizationId', 'organization_id') || undefined,
+    organizationName: organization || undefined,
+    assignedRadiologist: radiologistName || undefined,
+    assignedRadiologistName: radiologistName || undefined,
+    createdAt,
+    updatedAt: recordText(source, 'updatedAt', 'updated_at') || undefined,
+    bodyPart: bodyPart || undefined,
+    studyDescription: description || undefined,
+    imageCount,
+    studyDate: recordText(source, 'studyDate', 'study_date') || undefined,
+    billingStatus: billingStatusFrom(source.billingStatus ?? source.billing_status),
+    compliance: complianceStatusFrom(source.compliance),
+    tat: tatStatusFrom(source.tat ?? source.tatStatus ?? source.tat_status),
+    // Aliases already read by the studies table and detail page.
+    accessionNumber: accession,
+    patientMRN: mrn,
+    patientId: recordText(source, 'patientId', 'patient_id') || undefined,
+    images: imageCount,
+    requestDate: recordText(source, 'requestDate', 'request_date') || createdAt || undefined,
+    referringPhysician: referringPhysician || undefined,
+    studyType: recordText(source, 'studyType', 'study_type') || modality || undefined,
+    radiologist: radiologistName || undefined,
+    reportStatus: recordText(source, 'reportStatus', 'report_status') || undefined,
+    assignedRadiologistId: assignedRadiologistId || undefined,
+    clinicalHistory: clinicalHistory || undefined,
+    reportContent: reportContent || undefined,
+    dateOfBirth: dateOfBirth || undefined,
+    gender: gender || undefined,
+    technologist: recordText(source, 'technologist') || undefined,
+    studyInstanceUid: recordText(
+      source,
+      'studyInstanceUid',
+      'studyInstanceUID',
+      'study_instance_uid'
+    ) || undefined,
+  } as Study
 }
 
 /**

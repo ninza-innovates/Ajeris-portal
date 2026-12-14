@@ -2,6 +2,7 @@
 
 import { useParams, useRouter } from 'next/navigation'
 import { useStudy, useStudyAuditLog } from '@/lib/api/hooks/use-studies'
+import { formatPatientName } from '@/lib/studies/study-record'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -274,7 +275,7 @@ export default function StudyAuditPage() {
               Audit Trail
             </h1>
             <p className="text-muted-foreground">
-              Study: {study.data?.accession || study.data?.id} • {study.data?.patientName}
+              Study: {study.data?.accession || study.data?.id} • {formatPatientName(study.data?.patientName)}
             </p>
           </div>
         </div>
