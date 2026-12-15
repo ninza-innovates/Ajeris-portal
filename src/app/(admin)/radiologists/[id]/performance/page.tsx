@@ -21,6 +21,7 @@ import {
   Target
 } from 'lucide-react'
 import { useRadiologist, useRadiologistPerformance } from '@/lib/api/hooks/use-radiologists'
+import type { Radiologist } from '@/types/radiologist'
 
 export default function RadiologistPerformancePage() {
   const params = useParams()
@@ -28,8 +29,9 @@ export default function RadiologistPerformancePage() {
   const radiologistId = params.id as string
 
   // Fetch radiologist and performance data
-  const { data: radiologist, isLoading: radiologistLoading } = useRadiologist(radiologistId)
+  const { data: radiologistResponse, isLoading: radiologistLoading } = useRadiologist(radiologistId)
   const { data: performanceData, isLoading: performanceLoading } = useRadiologistPerformance(radiologistId)
+  const radiologist = radiologistResponse?.data as Radiologist | undefined
 
   const performance = performanceData?.data || radiologist?.performance || {}
 

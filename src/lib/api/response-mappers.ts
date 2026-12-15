@@ -228,97 +228,243 @@ export function mapApiOrganizationToOrganization(apiOrg: any): Organization {
   }
 }
 
+const EMPTY_WEEK = {
+  monday: null,
+  tuesday: null,
+  wednesday: null,
+  thursday: null,
+  friday: null,
+  saturday: null,
+  sunday: null,
+}
+
+const RADIOLOGIST_STATUSES = {
+  active: 'Active',
+  inactive: 'Inactive',
+  suspended: 'Suspended',
+  on_leave: 'On Leave',
+} as const
+
+type RadiologistStatusLabel = (typeof RADIOLOGIST_STATUSES)[keyof typeof RADIOLOGIST_STATUSES]
+
+const AVAILABILITY_STATUSES = {
+  available: 'Available',
+  on_call: 'On Call',
+  busy: 'Busy',
+  off_duty: 'Off Duty',
+  on_leave: 'On Leave',
+  offline: 'Off Duty',
+} as const
+
+type AvailabilityStatusLabel = (typeof AVAILABILITY_STATUSES)[keyof typeof AVAILABILITY_STATUSES]
+
+function normalizedKey(value: unknown): string {
+  return String(value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+}
+
+function stringListFrom(records: Record<string, unknown>[], ...keys: string[]): string[] | undefined {
+  for (const record of records) {
+    for (const key of keys) {
+      const value = record[key]
+      if (Array.isArray(value) && value.length > 0) {
+        return value.filter((item): item is string => typeof item === 'string')
+      }
+    }
+  }
+  return undefined
+}
+
 /**
- * Maps API radiologist response to our Radiologist type
- * TEMPORARY: Backend returns different structure than frontend expects
+ * Maps an API radiologist onto the admin list and detail shape.
+ *
+ * The client renames snake_case keys before this runs, and a detail response
+ * may already be mapped. Read both casings, plus the nested credentials,
+ * performance, and availability objects. Portal-only names such as
+ * studiesCompleted and averageTAT mean the hours-to-minutes conversion
+ * already happened, so a second pass must not scale those numbers again.
+ * Suspended and on-leave stay distinct from active.
  */
 export function mapApiRadiologistToRadiologist(apiRad: any): Radiologist {
-  const name = apiRad.name || `${apiRad.first_name || ''} ${apiRad.last_name || ''}`.trim()
-  
+  const source: Record<string, unknown> = isPlainRecord(apiRad) ? apiRad : {}
+  const credentials = isPlainRecord(source.credentials) ? source.credentials : {}
+  const performance = mapRadiologistPerformance(source)
+  const reportedQuality = reportedQualityScore(source)
+  const accuracyRate = numberFrom(source, 'accuracyRate', 'accuracy_rate')
+    ?? (reportedQuality == null ? undefined : reportedQuality * 20)
+  const availability = isPlainRecord(source.availability) ? source.availability : {}
+  const workload = isPlainRecord(source.workload) ? source.workload : {}
+  const malpractice = mapMalpractice(source, credentials)
+
+  const explicitName = textFrom(source, 'name')
+  let firstName = textFrom(source, 'firstName', 'first_name')
+  let lastName = textFrom(source, 'lastName', 'last_name')
+  const name = explicitName || [firstName, lastName].filter(Boolean).join(' ')
+  if (!firstName && !lastName && name) {
+    const parts = name.split(/\s+/).filter(Boolean)
+    if (parts.length === 1) {
+      lastName = parts[0]
+    } else {
+      lastName = parts[parts.length - 1]
+      firstName = parts.slice(0, -1).join(' ')
+    }
+  }
+  const createdAt = textFrom(source, 'created', 'createdAt', 'created_at', 'joinedDate') || new Date().toISOString()
+  const lastActive = textFrom(source, 'lastActive', 'last_active', 'updatedAt', 'updated_at') || new Date().toISOString()
+  const availabilityValue = isPlainRecord(source.availability)
+    ? availability.status
+    : (source.availability ?? source.availabilityStatus ?? source.availability_status)
+  const schedule = isPlainRecord(availability.schedule)
+    ? availability.schedule
+    : isPlainRecord(source.schedule)
+      ? source.schedule
+      : EMPTY_WEEK
+
   return {
-    id: String(apiRad.id),
+    id: textFrom(source, 'id') || (source._id == null ? '' : String(source._id)),
     name,
-    email: apiRad.email,
-    phone: apiRad.phone || '',
-    profileImage: apiRad.profile_image || apiRad.avatar_url,
-    specialties: apiRad.subspecialties || apiRad.specialties || [],
+    firstName,
+    lastName,
+    email: textFrom(source, 'email'),
+    phone: textFrom(credentials, 'phone') || textFrom(source, 'phone'),
+    profileImage: textFrom(source, 'profileImage', 'profile_image', 'avatarUrl', 'avatar_url') || undefined,
+    specialties: stringListFrom([source], 'subspecialties', 'specialties') ?? [],
     credentials: {
-      degree: apiRad.degree || 'MD',
-      boardCertifications: apiRad.board_certifications || [],
-      licenseNumber: apiRad.state_license || apiRad.license_number || '',
-      licenseState: apiRad.license_state || 'CA',
-      licenseExpiry: apiRad.license_expiry || '',
-      npiNumber: apiRad.npi_number || '',
-      credentialingStatus: apiRad.credentialing_status || 'approved',
-      credentialingDate: apiRad.credentialing_date,
-      modioHealthVerified: apiRad.modio_health_verified || false,
-      modioHealthId: apiRad.modio_health_id,
-      malpracticeInsurance: apiRad.malpractice_insurance || {
-        carrier: '',
-        policyNumber: '',
-        coverageAmount: '',
-        expiryDate: ''
-      }
+      degree: textFrom(credentials, 'degree') || textFrom(source, 'degree') || 'MD',
+      boardCertifications: stringListFrom([credentials, source], 'boardCertifications', 'board_certifications') ?? [],
+      licenseNumber: textFrom(credentials, 'licenseNumber', 'license_number')
+        || textFrom(source, 'stateLicense', 'state_license', 'licenseNumber', 'license_number'),
+      licenseState: textFrom(credentials, 'licenseState', 'license_state')
+        || textFrom(source, 'licenseState', 'license_state')
+        || 'CA',
+      licenseExpiry: textFrom(credentials, 'licenseExpiry', 'license_expiry')
+        || textFrom(source, 'licenseExpiry', 'license_expiry'),
+      npiNumber: textFrom(credentials, 'npiNumber', 'npi_number')
+        || textFrom(source, 'npiNumber', 'npi_number'),
+      credentialingStatus: textFrom(credentials, 'credentialingStatus', 'credentialing_status')
+        || textFrom(source, 'credentialingStatus', 'credentialing_status')
+        || 'approved',
+      credentialingDate: textFrom(credentials, 'credentialingDate', 'credentialing_date')
+        || textFrom(source, 'credentialingDate', 'credentialing_date')
+        || undefined,
+      modioHealthVerified: booleanFrom(credentials, 'modioHealthVerified', 'modio_health_verified')
+        ?? booleanFrom(source, 'modioHealthVerified', 'modio_health_verified')
+        ?? false,
+      modioHealthId: textFrom(credentials, 'modioHealthId', 'modio_health_id')
+        || textFrom(source, 'modioHealthId', 'modio_health_id')
+        || undefined,
+      malpracticeInsurance: malpractice,
     },
-    performance: {
-      studiesCompleted: apiRad.performance?.completed_studies || 0,
-      studiesCompletedToday: apiRad.performance?.studies_today || 0,
-      averageTAT: (apiRad.performance?.average_tat || 0) * 60, // Convert hours to minutes
-      accuracyRate: (apiRad.performance?.quality_score || 4.5) * 20, // Convert 5-point to percentage
-      totalReads: apiRad.performance?.total_reads || 0,
-      criticalFindingsRate: apiRad.performance?.critical_findings_rate || 0,
-      amendmentRate: apiRad.performance?.amendment_rate || 0
-    },
+    performance,
     availability: {
-      status: mapAvailabilityStatus(apiRad.availability_status),
-      schedule: apiRad.schedule || {
-        monday: null,
-        tuesday: null,
-        wednesday: null,
-        thursday: null,
-        friday: null,
-        saturday: null,
-        sunday: null
-      },
-      timezone: apiRad.timezone || 'America/Los_Angeles',
-      nextAvailable: apiRad.next_available || new Date().toISOString()
+      status: mapAvailabilityStatus(availabilityValue),
+      schedule,
+      timezone: textFrom(availability, 'timezone') || textFrom(source, 'timezone') || 'America/Los_Angeles',
+      nextAvailable: textFrom(availability, 'nextAvailable', 'next_available')
+        || textFrom(source, 'nextAvailable', 'next_available')
+        || new Date().toISOString(),
     },
     workload: {
-      currentQueue: apiRad.workload?.current_queue || 0,
-      assignedStudies: apiRad.workload?.assigned_studies || 0,
-      completedToday: apiRad.workload?.completed_today || 0,
-      pendingReviews: apiRad.workload?.pending_reviews || 0,
-      priorityStudies: apiRad.workload?.priority_studies || 0
+      currentQueue: numberFrom(workload, 'currentQueue', 'current_queue') ?? 0,
+      assignedStudies: numberFrom(workload, 'assignedStudies', 'assigned_studies') ?? 0,
+      completedToday: numberFrom(workload, 'completedToday', 'completed_today') ?? 0,
+      pendingReviews: numberFrom(workload, 'pendingReviews', 'pending_reviews') ?? 0,
+      priorityStudies: numberFrom(workload, 'priorityStudies', 'priority_studies') ?? 0,
     },
-    status: apiRad.status === 'active' ? 'Active' : apiRad.status === 'inactive' ? 'Inactive' : 'Active',
-    yearsOfExperience: apiRad.years_experience || 0,
-    joinedDate: apiRad.created_at || new Date().toISOString(),
-    lastActive: apiRad.last_active || apiRad.updated_at || new Date().toISOString(),
-    preferredModalities: apiRad.preferred_modalities || [],
-    languages: apiRad.languages || ['English'],
-    hospitalAffiliations: apiRad.hospital_affiliations || [],
-    subspecialties: apiRad.subspecialties || [],
-    turnaroundTimePreference: apiRad.turnaround_preference || 'Routine',
-    maxDailyStudies: apiRad.max_daily_studies || 100,
-    currentDailyLoad: apiRad.current_daily_load || 0,
-    qualityScore: apiRad.quality_score || 4.5,
-    responseTime: apiRad.response_time || 30,
-    communicationRating: apiRad.communication_rating || 4.5,
-    notes: apiRad.notes,
-    resumeUrl: apiRad.resume_url || apiRad.resumeUrl
+    status: radiologistStatusFrom(source.status),
+    yearsOfExperience: numberFrom(source, 'yearsOfExperience', 'yearsExperience', 'years_experience') ?? 0,
+    joinedDate: createdAt,
+    created: createdAt,
+    createdAt,
+    lastActive,
+    updatedAt: lastActive,
+    preferredModalities: stringListFrom([source], 'preferredModalities', 'preferred_modalities') ?? [],
+    languages: stringListFrom([source], 'languages') ?? ['English'],
+    hospitalAffiliations: stringListFrom([source], 'hospitalAffiliations', 'hospital_affiliations') ?? [],
+    subspecialties: stringListFrom([source], 'subspecialties') ?? [],
+    turnaroundTimePreference: textFrom(source, 'turnaroundTimePreference', 'turnaroundPreference', 'turnaround_preference') || 'Routine',
+    maxDailyStudies: numberFrom(source, 'maxDailyStudies', 'max_daily_studies') || 100,
+    currentDailyLoad: numberFrom(source, 'currentDailyLoad', 'current_daily_load') ?? 0,
+    qualityScore: numberFrom(source, 'qualityScore', 'quality_score') ?? reportedQuality ?? 4.5,
+    responseTime: numberFrom(source, 'responseTime', 'response_time') || 30,
+    communicationRating: numberFrom(source, 'communicationRating', 'communication_rating') || 4.5,
+    notes: textFrom(source, 'notes') || undefined,
+    resumeUrl: textFrom(source, 'resumeUrl', 'resume_url') || undefined,
+    studiesReviewed: numberFrom(source, 'studiesReviewed', 'studies_reviewed') ?? performance.studiesCompleted,
+    accuracyRate,
+    isAvailable: ['available', 'on_call'].includes(normalizedKey(availabilityValue)),
+  } as Radiologist
+}
+
+function reportedQualityScore(source: Record<string, unknown>): number | undefined {
+  const performance = isPlainRecord(source.performance) ? source.performance : {}
+  const fromPerformance = numberFrom(performance, 'qualityScore', 'quality_score')
+  if (fromPerformance != null) return fromPerformance
+  // A mapped record stores a display qualityScore that defaults to 4.5.
+  // That default is not a reported score, so don't turn it into an accuracy rate.
+  const alreadyMapped = 'studiesCompleted' in performance
+    || 'averageTAT' in performance
+    || 'studiesCompletedToday' in performance
+    || 'accuracyRate' in performance
+  if (alreadyMapped) return undefined
+  return numberFrom(source, 'qualityScore', 'quality_score')
+}
+
+function mapRadiologistPerformance(source: Record<string, unknown>) {
+  const performance = isPlainRecord(source.performance) ? source.performance : {}
+  const alreadyMapped = 'studiesCompleted' in performance
+    || 'averageTAT' in performance
+    || 'studiesCompletedToday' in performance
+    || 'accuracyRate' in performance
+
+  if (alreadyMapped) {
+    return {
+      studiesCompleted: numberFrom(performance, 'studiesCompleted') ?? 0,
+      studiesCompletedToday: numberFrom(performance, 'studiesCompletedToday') ?? 0,
+      averageTAT: numberFrom(performance, 'averageTAT') ?? 0,
+      accuracyRate: numberFrom(performance, 'accuracyRate') ?? 0,
+      totalReads: numberFrom(performance, 'totalReads') ?? 0,
+      criticalFindingsRate: numberFrom(performance, 'criticalFindingsRate') ?? 0,
+      amendmentRate: numberFrom(performance, 'amendmentRate') ?? 0,
+    }
+  }
+
+  const quality = numberFrom(performance, 'qualityScore', 'quality_score')
+  return {
+    studiesCompleted: numberFrom(performance, 'completedStudies', 'completed_studies') ?? 0,
+    studiesCompletedToday: numberFrom(performance, 'studiesToday', 'studies_today') ?? 0,
+    // The API reports turnaround in hours. The list renders minutes.
+    averageTAT: (numberFrom(performance, 'averageTat', 'average_tat') ?? 0) * 60,
+    accuracyRate: (quality ?? 4.5) * 20,
+    totalReads: numberFrom(performance, 'totalReads', 'total_reads') ?? 0,
+    criticalFindingsRate: numberFrom(performance, 'criticalFindingsRate', 'critical_findings_rate') ?? 0,
+    amendmentRate: numberFrom(performance, 'amendmentRate', 'amendment_rate') ?? 0,
   }
 }
 
-function mapAvailabilityStatus(status: string): 'Available' | 'On Call' | 'Busy' | 'Off Duty' | 'On Leave' {
-  const statusMap: Record<string, any> = {
-    'available': 'Available',
-    'on_call': 'On Call',
-    'busy': 'Busy',
-    'off_duty': 'Off Duty',
-    'on_leave': 'On Leave',
-    'offline': 'Off Duty'
+function mapMalpractice(source: Record<string, unknown>, credentials: Record<string, unknown>) {
+  const nested = isPlainRecord(credentials.malpracticeInsurance)
+    ? credentials.malpracticeInsurance
+    : isPlainRecord(credentials.malpractice_insurance)
+      ? credentials.malpractice_insurance
+      : isPlainRecord(source.malpracticeInsurance)
+        ? source.malpracticeInsurance
+        : isPlainRecord(source.malpractice_insurance)
+          ? source.malpractice_insurance
+          : {}
+  return {
+    carrier: textFrom(nested, 'carrier'),
+    policyNumber: textFrom(nested, 'policyNumber', 'policy_number'),
+    coverageAmount: textFrom(nested, 'coverageAmount', 'coverage_amount'),
+    expiryDate: textFrom(nested, 'expiryDate', 'expiry_date'),
   }
-  return statusMap[status?.toLowerCase()] || 'Off Duty'
+}
+
+function radiologistStatusFrom(value: unknown): RadiologistStatusLabel {
+  return RADIOLOGIST_STATUSES[normalizedKey(value) as keyof typeof RADIOLOGIST_STATUSES] ?? 'Active'
+}
+
+function mapAvailabilityStatus(status: unknown): AvailabilityStatusLabel {
+  return AVAILABILITY_STATUSES[normalizedKey(status) as keyof typeof AVAILABILITY_STATUSES] ?? 'Off Duty'
 }
 
 /**
