@@ -46,6 +46,83 @@ import { ResumeViewer } from '@/components/radiologist/resume-viewer'
 import { Progress } from '@/components/ui/progress'
 import { formatPatientName } from '@/lib/studies/study-record'
 
+function formatTimestamp(value: unknown, pattern: string): string {
+  if (value == null || value === '') return '—'
+  const date = value instanceof Date ? value : new Date(String(value))
+  if (Number.isNaN(date.getTime())) return '—'
+  return format(date, pattern)
+}
+
+function statusKey(status: unknown): string {
+  return String(status ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+}
+
+function RadiologistCredentials({ credentials }: { credentials: unknown }) {
+  if (Array.isArray(credentials)) {
+    return (
+      <div className="space-y-4">
+        {credentials.map((credential, index) => (
+          <div key={index} className="border rounded-lg p-4">
+            <div className="flex items-start justify-between">
+              <div>
+                <h4 className="font-medium">{credential?.type}</h4>
+                <p className="text-sm text-muted-foreground">{credential?.number}</p>
+                <p className="text-sm text-muted-foreground">Issued by: {credential?.issuingBody}</p>
+              </div>
+              <Badge variant={statusKey(credential?.status) === 'active' ? 'success' : 'destructive'}>
+                {credential?.status}
+              </Badge>
+            </div>
+            <div className="mt-2 text-sm">
+              <span className="text-muted-foreground">Expires: </span>
+              <span>{formatTimestamp(credential?.expiryDate, 'MMM d, yyyy')}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  if (credentials && typeof credentials === 'object') {
+    const profile = credentials as {
+      degree?: string
+      licenseNumber?: string
+      licenseState?: string
+      npiNumber?: string
+      licenseExpiry?: string
+      credentialingStatus?: string
+      boardCertifications?: string[]
+    }
+    const license = [profile.licenseNumber, profile.licenseState].filter(Boolean).join(' · ')
+    const boards = Array.isArray(profile.boardCertifications) ? profile.boardCertifications.join(', ') : ''
+    const rows = [
+      profile.degree ? ['Degree', profile.degree] : null,
+      license ? ['License', license] : null,
+      profile.npiNumber ? ['NPI', profile.npiNumber] : null,
+      boards ? ['Board certifications', boards] : null,
+      profile.licenseExpiry ? ['Expires', formatTimestamp(profile.licenseExpiry, 'MMM d, yyyy')] : null,
+      profile.credentialingStatus ? ['Credentialing', profile.credentialingStatus] : null,
+    ].filter((row): row is [string, string] => row !== null)
+
+    if (rows.length === 0) {
+      return <p className="text-muted-foreground">No credentials on file</p>
+    }
+
+    return (
+      <div className="space-y-3 text-sm">
+        {rows.map(([label, value]) => (
+          <p key={label}>
+            <span className="text-muted-foreground">{label}: </span>
+            {value}
+          </p>
+        ))}
+      </div>
+    )
+  }
+
+  return <p className="text-muted-foreground">No credentials on file</p>
+}
+
 export default function RadiologistDetailPage() {
   const params = useParams()
   const router = useRouter()
@@ -67,10 +144,21 @@ export default function RadiologistDetailPage() {
   const performance = performanceResponse?.data
   const studies = studiesResponse?.data || []
   const organizations = organizationsResponse?.data || []
+  const availabilityLabel = radiologist && typeof radiologist.availability === 'object'
+    ? radiologist.availability?.status
+    : radiologist?.availability
+  const isAvailable = typeof radiologist?.isAvailable === 'boolean'
+    ? radiologist.isAvailable
+    : ['available', 'on_call'].includes(statusKey(availabilityLabel))
+  const studiesReviewed = radiologist?.studiesReviewed
+    ?? radiologist?.performance?.studiesCompleted
+    ?? 0
+  const accuracyRate = radiologist?.accuracyRate
+  const memberSince = radiologist?.created ?? radiologist?.createdAt ?? radiologist?.joinedDate
 
   const handleToggleStatus = async () => {
     try {
-      if (radiologist?.status === 'active') {
+      if (statusKey(radiologist?.status) === 'active') {
         await suspendRadiologist.mutateAsync(radiologistId)
       } else {
         await activateRadiologist.mutateAsync(radiologistId)
@@ -110,15 +198,17 @@ export default function RadiologistDetailPage() {
   }
 
   const getStatusBadge = (status: string) => {
-    switch (status) {
+    switch (statusKey(status)) {
       case 'active':
         return <Badge variant="success">Active</Badge>
       case 'inactive':
         return <Badge variant="secondary">Inactive</Badge>
       case 'suspended':
         return <Badge variant="destructive">Suspended</Badge>
+      case 'on_leave':
+        return <Badge variant="warning">On Leave</Badge>
       default:
-        return <Badge variant="outline">{status}</Badge>
+        return <Badge variant="outline">{status || 'Unknown'}</Badge>
     }
   }
 
@@ -175,7 +265,7 @@ export default function RadiologistDetailPage() {
             onClick={handleToggleStatus}
             disabled={suspendRadiologist.isPending || activateRadiologist.isPending}
           >
-            {radiologist.status === 'active' ? (
+            {statusKey(radiologist.status) === 'active' ? (
               <>
                 <Ban className="mr-2 h-4 w-4" />
                 Suspend
@@ -215,7 +305,7 @@ export default function RadiologistDetailPage() {
           <CardContent>
             <div className="flex items-center gap-2">
               <FileCheck className="h-4 w-4 text-muted-foreground" />
-              <span className="text-2xl font-bold">{radiologist.studiesReviewed || 0}</span>
+              <span className="text-2xl font-bold">{studiesReviewed || 0}</span>
             </div>
           </CardContent>
         </Card>
@@ -226,7 +316,7 @@ export default function RadiologistDetailPage() {
           <CardContent>
             <div className="flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-green-600" />
-              <span className="text-2xl font-bold">{radiologist.accuracyRate || 'N/A'}%</span>
+              <span className="text-2xl font-bold">{accuracyRate ?? 'N/A'}%</span>
             </div>
           </CardContent>
         </Card>
@@ -284,7 +374,7 @@ export default function RadiologistDetailPage() {
                   <p className="text-sm font-medium text-muted-foreground">Member Since</p>
                   <div className="flex items-center gap-2 mt-1">
                     <Calendar className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm">{format(new Date(radiologist.created), 'MMM d, yyyy')}</span>
+                    <span className="text-sm">{formatTimestamp(memberSince, 'MMM d, yyyy')}</span>
                   </div>
                 </div>
               </CardContent>
@@ -312,7 +402,7 @@ export default function RadiologistDetailPage() {
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">Availability</p>
                   <div className="flex items-center gap-2 mt-1">
-                    {radiologist.isAvailable ? (
+                    {isAvailable ? (
                       <>
                         <CheckCircle className="h-4 w-4 text-green-600" />
                         <span className="text-sm text-green-600">Available</span>
@@ -329,7 +419,7 @@ export default function RadiologistDetailPage() {
                   <p className="text-sm font-medium text-muted-foreground">Last Active</p>
                   <div className="flex items-center gap-2 mt-1">
                     <Clock className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm">{format(new Date(radiologist.lastActive), 'MMM d, yyyy HH:mm')}</span>
+                    <span className="text-sm">{formatTimestamp(radiologist.lastActive, 'MMM d, yyyy HH:mm')}</span>
                   </div>
                 </div>
               </CardContent>
@@ -344,26 +434,7 @@ export default function RadiologistDetailPage() {
               <CardDescription>License and certification information</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4">
-                {radiologist.credentials?.map((credential, index) => (
-                  <div key={index} className="border rounded-lg p-4">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <h4 className="font-medium">{credential.type}</h4>
-                        <p className="text-sm text-muted-foreground">{credential.number}</p>
-                        <p className="text-sm text-muted-foreground">Issued by: {credential.issuingBody}</p>
-                      </div>
-                      <Badge variant={credential.status === 'active' ? 'success' : 'destructive'}>
-                        {credential.status}
-                      </Badge>
-                    </div>
-                    <div className="mt-2 text-sm">
-                      <span className="text-muted-foreground">Expires: </span>
-                      <span>{format(new Date(credential.expiryDate), 'MMM d, yyyy')}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <RadiologistCredentials credentials={radiologist.credentials} />
             </CardContent>
           </Card>
         </TabsContent>
@@ -424,7 +495,7 @@ export default function RadiologistDetailPage() {
                           {study.status}
                         </Badge>
                         <p className="text-sm text-muted-foreground mt-1">
-                          {format(new Date(study.completedAt), 'MMM d, HH:mm')}
+                          {formatTimestamp(study.completedAt || study.studyDate || study.createdAt, 'MMM d, HH:mm')}
                         </p>
                       </div>
                     </div>

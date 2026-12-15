@@ -36,8 +36,9 @@ export default function RadiologistStudiesPage() {
   const [activeTab, setActiveTab] = useState('all')
 
   // Fetch radiologist and studies data
-  const { data: radiologist, isLoading: radiologistLoading } = useRadiologist(radiologistId)
+  const { data: radiologistResponse, isLoading: radiologistLoading } = useRadiologist(radiologistId)
   const { data: studiesData, isLoading: studiesLoading } = useRadiologistStudies(radiologistId)
+  const radiologist = radiologistResponse?.data as Radiologist | undefined
 
   const studies = studiesData?.data || []
 
