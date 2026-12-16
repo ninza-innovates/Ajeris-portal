@@ -6,8 +6,8 @@ import { useDashboardStats } from '@/lib/api/hooks'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { formatDistanceToNow } from 'date-fns'
 import { DashboardStats } from '@/lib/api/types'
+import { activityDetail, activityHeadline, activityWhen } from '@/lib/dashboard/recent-activity'
 import { cn } from '@/lib/utils'
 
 export default function DashboardPage() {
@@ -135,23 +135,23 @@ export default function DashboardPage() {
         <CardContent>
           {recentActivities.length > 0 ? (
             <div className="space-y-4">
-              {recentActivities.map((activity: any, index: number) => (
-                <div key={activity.id || index} className="flex items-start gap-4">
-                  <div className="p-2 bg-gray-100 rounded-md">
-                    {getActivityIcon(activity.type)}
+              {recentActivities.map((activity: any, index: number) => {
+                const detail = activityDetail(activity)
+                return (
+                  <div key={activity.id || index} className="flex items-start gap-4">
+                    <div className="p-2 bg-gray-100 rounded-md">
+                      {getActivityIcon(activity.type)}
+                    </div>
+                    <div className="flex-1 space-y-1">
+                      <p className="text-sm font-medium">{activityHeadline(activity)}</p>
+                      {detail ? (
+                        <p className="text-sm text-gray-600">{detail}</p>
+                      ) : null}
+                      <p className="text-xs text-gray-400">{activityWhen(activity)}</p>
+                    </div>
                   </div>
-                  <div className="flex-1 space-y-1">
-                    <p className="text-sm font-medium">{activity.message || activity.title}</p>
-                    <p className="text-sm text-gray-600">{activity.details || activity.description}</p>
-                    <p className="text-xs text-gray-400">
-                      {activity.timestamp 
-                        ? formatDistanceToNow(new Date(activity.timestamp), { addSuffix: true })
-                        : activity.time || 'Recently'
-                      }
-                    </p>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">No recent activity</p>
