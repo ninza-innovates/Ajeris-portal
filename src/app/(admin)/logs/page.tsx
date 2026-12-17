@@ -17,6 +17,12 @@ import {
 import { Calendar as CalendarComponent } from '@/components/ui/calendar'
 import { format } from 'date-fns'
 import {
+  auditLogLevel,
+  auditLogMatches,
+  errorShareOfTotal,
+  formatAuditTimestamp,
+} from '@/lib/logs/audit-log'
+import {
   ScrollText,
   Search,
   Filter,
@@ -74,33 +80,17 @@ export default function SystemLogsPage() {
     })
   }
   
-  // Filter logs based on search and level
-  const filteredLogs = logsData?.data?.filter((log) => {
-    const matchesSearch = !searchQuery || 
-      log.action.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.userName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.resource.toLowerCase().includes(searchQuery.toLowerCase())
-    
-    const matchesLevel = filterLevel === 'all' || 
-      getLogLevel(log.action) === filterLevel
-    
-    return matchesSearch && matchesLevel
-  }) || []
-  
-  // Helper function to determine log level from action
-  const getLogLevel = (action: string): string => {
-    if (action.toLowerCase().includes('error') || action.toLowerCase().includes('failed')) {
-      return 'ERROR'
-    } else if (action.toLowerCase().includes('warning') || action.toLowerCase().includes('attempt')) {
-      return 'WARNING'
-    } else {
-      return 'INFO'
-    }
-  }
-  
+  // Filter logs based on search and level. Level classification lives in
+  // audit-log.ts so this render does not call a const before it is initialized.
+  const filteredLogs = (logsData?.data ?? []).filter((log) =>
+    auditLogMatches(log, searchQuery, filterLevel)
+  )
+  const errorCount = filteredLogs.filter((log) => auditLogLevel(log.action) === 'ERROR').length
+
   // Helper function to get icon based on resource type
-  const getLogIcon = (resource: string) => {
-    switch (resource.toLowerCase()) {
+  const getLogIcon = (resource: unknown) => {
+    const key = typeof resource === 'string' ? resource.toLowerCase() : ''
+    switch (key) {
       case 'auth':
       case 'authentication':
         return Shield
@@ -127,15 +117,17 @@ export default function SystemLogsPage() {
     },
     {
       title: 'Error Events',
-      value: filteredLogs.filter(log => getLogLevel(log.action) === 'ERROR').length.toString(),
-      subtitle: `${((filteredLogs.filter(log => getLogLevel(log.action) === 'ERROR').length / filteredLogs.length) * 100).toFixed(1)}% of total`,
+      value: errorCount.toString(),
+      subtitle: errorShareOfTotal(errorCount, filteredLogs.length),
       icon: XCircle,
       color: 'text-red-600',
       bgColor: 'bg-red-100',
     },
     {
       title: 'Security Events',
-      value: filteredLogs.filter(log => log.resource.toLowerCase().includes('auth')).length.toString(),
+      value: filteredLogs.filter((log) =>
+        typeof log.resource === 'string' && log.resource.toLowerCase().includes('auth')
+      ).length.toString(),
       subtitle: 'Auth & access',
       icon: Shield,
       color: 'text-purple-600',
@@ -309,7 +301,7 @@ export default function SystemLogsPage() {
             <>
               <div className="space-y-3">
                 {filteredLogs.map((log) => {
-                  const level = getLogLevel(log.action)
+                  const level = auditLogLevel(log.action)
                   const Icon = getLogIcon(log.resource)
                   
                   return (
@@ -330,7 +322,7 @@ export default function SystemLogsPage() {
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
                           <span className="text-sm font-mono text-gray-500">
-                            {new Date(log.timestamp).toLocaleString()}
+                            {formatAuditTimestamp(log.timestamp)}
                           </span>
                           {getTypeBadge(log.resource)}
                           {getLevelBadge(level)}
