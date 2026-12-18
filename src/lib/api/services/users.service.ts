@@ -1,5 +1,6 @@
 import { apiClient } from '../client'
 import { API_ENDPOINTS } from '../config'
+import { mapApiUserToUser } from '../response-mappers'
 import { ApiResponse, User, UserFilters, ActivityItem, AuditLog } from '../types'
 
 export interface LoginHistoryItem {
@@ -42,13 +43,37 @@ export interface UserStats {
   verifiedRadiologists: number
 }
 
+function userItems(payload: unknown): unknown[] | null {
+  if (Array.isArray(payload)) return payload
+  if (payload && typeof payload === 'object') {
+    const record = payload as { data?: unknown; items?: unknown; results?: unknown }
+    if (Array.isArray(record.data)) return record.data
+    if (Array.isArray(record.items)) return record.items
+    if (Array.isArray(record.results)) return record.results
+  }
+  return null
+}
+
 export class UsersService {
   static async getUsers(filters?: UserFilters): Promise<ApiResponse<User[]>> {
-    return apiClient.get<User[]>(API_ENDPOINTS.USERS.LIST, { params: filters })
+    const response = await apiClient.get<unknown>(API_ENDPOINTS.USERS.LIST, { params: filters })
+    const items = userItems(response.data)
+    if (!items) return response as ApiResponse<User[]>
+    return {
+      ...response,
+      data: items.map(mapApiUserToUser),
+    }
   }
 
   static async getUser(id: string): Promise<ApiResponse<User>> {
-    return apiClient.get<User>(API_ENDPOINTS.USERS.DETAIL(id))
+    const response = await apiClient.get<unknown>(API_ENDPOINTS.USERS.DETAIL(id))
+    if (!response.data || typeof response.data !== 'object' || Array.isArray(response.data)) {
+      return response as ApiResponse<User>
+    }
+    return {
+      ...response,
+      data: mapApiUserToUser(response.data),
+    }
   }
 
   static async createUser(data: CreateUserRequest): Promise<ApiResponse<User>> {

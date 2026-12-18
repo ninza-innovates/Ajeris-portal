@@ -26,6 +26,12 @@ const updateUserSchema = z.object({
 
 type UpdateUserFormData = z.infer<typeof updateUserSchema>
 
+function selectableStatus(status: string | undefined): UpdateUserFormData['status'] {
+  const key = status?.trim().toLowerCase()
+  if (key === 'active' || key === 'suspended' || key === 'inactive') return key
+  return undefined
+}
+
 export default function EditUserPage() {
   const params = useParams()
   const router = useRouter()
@@ -57,7 +63,7 @@ export default function EditUserPage() {
         name: user.name,
         role: user.role,
         organizationId: user.organizationId || '',
-        status: user.status,
+        status: selectableStatus(user.status),
       })
     }
   }, [user, form])

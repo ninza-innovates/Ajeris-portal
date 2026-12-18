@@ -15,6 +15,7 @@
 
 import { 
   User, 
+  UserStatus,
   Organization, 
   Radiologist, 
   Study, 
@@ -36,31 +37,113 @@ import {
   tatStatusFrom,
 } from '@/lib/studies/study-record'
 
+const USER_STATUSES = {
+  active: 'Active',
+  inactive: 'Inactive',
+  locked: 'Locked',
+  pending: 'Pending',
+  pending_verification: 'Pending',
+  invited: 'Invited',
+  suspended: 'Suspended',
+} as const
+
+const USER_STAT_KEYS = [
+  'totalUsers',
+  'total_users',
+  'loggedInLast30Days',
+  'logged_in_last_30_days',
+  'awaitingVerification',
+  'awaiting_verification',
+  'healthcareStaff',
+  'healthcare_staff',
+] as const
+
+function looksLikeUser(source: Record<string, unknown>): boolean {
+  // /users/stats shares the /users URL prefix. Leave count payloads alone.
+  if (USER_STAT_KEYS.some((key) => key in source)) return false
+  return Boolean(
+    textFrom(source, 'email') ||
+    textFrom(source, 'firstName', 'first_name') ||
+    textFrom(source, 'lastName', 'last_name') ||
+    (
+      textFrom(source, 'name', 'fullName', 'full_name') &&
+      (source.role != null || source.status != null || 'isActive' in source || 'is_active' in source)
+    )
+  )
+}
+
+function userNameFrom(source: Record<string, unknown>): string {
+  const explicit = textFrom(source, 'name', 'fullName', 'full_name')
+  if (explicit) return explicit
+  return [
+    textFrom(source, 'firstName', 'first_name'),
+    textFrom(source, 'lastName', 'last_name'),
+  ].filter(Boolean).join(' ')
+}
+
+function organizationLabel(source: Record<string, unknown>): string {
+  const organization = source.organization
+  if (typeof organization === 'string' && organization.trim()) return organization.trim()
+  if (isPlainRecord(organization)) {
+    const nested = textFrom(organization, 'name', 'organizationName', 'organization_name')
+    if (nested) return nested
+  }
+  return textFrom(source, 'organizationName', 'organization_name')
+}
+
+function organizationIdFrom(source: Record<string, unknown>): string {
+  const direct = textFrom(source, 'organizationId', 'organization_id')
+  if (direct) return direct
+  return isPlainRecord(source.organization) ? textFrom(source.organization, 'id') : ''
+}
+
+function userStatusFrom(source: Record<string, unknown>): UserStatus {
+  const raw = textFrom(source, 'status')
+  if (raw) {
+    const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
+    const label = USER_STATUSES[key as keyof typeof USER_STATUSES]
+    if (label) return label
+    return raw as UserStatus
+  }
+  const active = booleanFrom(source, 'isActive', 'is_active')
+  if (active === true) return 'Active'
+  return 'Inactive'
+}
+
 /**
- * Maps API user response to our User type
- * Use this if the API returns different field names
+ * Maps an API user onto the platform user row.
+ *
+ * The client renames snake_case keys before this runs, and a detail response
+ * may already be mapped. Read both casings. Join first and last name only when
+ * they exist, so a missing part does not become the word "undefined". Status
+ * labels match the users table. Count payloads such as /users/stats are
+ * returned unchanged.
  */
 export function mapApiUserToUser(apiUser: any): User {
-  // Debug logging to understand the data structure
-  if (process.env.NODE_ENV === 'development' && apiUser.organization && typeof apiUser.organization === 'object') {
-    console.log('User organization object:', apiUser.organization)
+  if (!isPlainRecord(apiUser) || !looksLikeUser(apiUser)) {
+    return apiUser
   }
-  
+
+  const createdAt = textFrom(apiUser, 'createdAt', 'created_at')
+  const updatedAt = textFrom(apiUser, 'updatedAt', 'updated_at')
+  const lastActive = textFrom(apiUser, 'lastActive', 'last_active', 'lastLogin', 'last_login') || updatedAt
+  const organizationId = organizationIdFrom(apiUser)
+
   return {
-    id: apiUser.id || apiUser._id,
-    email: apiUser.email,
-    name: apiUser.name || `${apiUser.firstName} ${apiUser.lastName}`.trim(),
-    role: apiUser.role || apiUser.userRole,
-    status: apiUser.status || (apiUser.isActive ? 'active' : 'inactive'),
-    organization: typeof apiUser.organization === 'object' && apiUser.organization !== null ? (apiUser.organization.name || 'No Organization') : (apiUser.organization || apiUser.organizationName || 'No Organization'),
-    organizationId: apiUser.organizationId || apiUser.organization_id,
-    lastLogin: apiUser.lastLogin || apiUser.last_login,
-    createdAt: apiUser.createdAt || apiUser.created_at,
-    updatedAt: apiUser.updatedAt || apiUser.updated_at,
-    // Add any additional mappings as needed
-    emailVerified: apiUser.emailVerified || apiUser.email_verified || false,
-    twoFactorEnabled: apiUser.twoFactorEnabled || apiUser.two_factor_enabled || false,
-    lastActive: apiUser.lastActive || apiUser.last_active || apiUser.updatedAt || apiUser.updated_at
+    id: textFrom(apiUser, 'id') || (apiUser._id == null ? '' : String(apiUser._id)),
+    email: textFrom(apiUser, 'email'),
+    name: userNameFrom(apiUser),
+    role: textFrom(apiUser, 'role', 'userRole', 'user_role'),
+    organization: organizationLabel(apiUser),
+    organizationId: organizationId || undefined,
+    status: userStatusFrom(apiUser),
+    phone: textFrom(apiUser, 'phone') || undefined,
+    lastLogin: textFrom(apiUser, 'lastLogin', 'last_login') || undefined,
+    lastActive: lastActive || undefined,
+    createdAt,
+    updatedAt: updatedAt || createdAt,
+    emailVerified: booleanFrom(apiUser, 'emailVerified', 'email_verified') ?? false,
+    twoFactorEnabled: booleanFrom(apiUser, 'twoFactorEnabled', 'two_factor_enabled') ?? false,
   }
 }
 
