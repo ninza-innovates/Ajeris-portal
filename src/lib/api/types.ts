@@ -46,8 +46,11 @@ export interface User {
   name: string
   role: string
   organization: string
+  organizationId?: string
   status: UserStatus
   lastActive?: string
+  lastLogin?: string
+  phone?: string
   createdAt: string
   updatedAt: string
   emailVerified?: boolean
