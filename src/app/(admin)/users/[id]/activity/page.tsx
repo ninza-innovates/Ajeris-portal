@@ -23,17 +23,13 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useState } from 'react'
-
-interface ActivityLog {
-  id: string
-  timestamp: string
-  action: string
-  category: 'account' | 'security' | 'study' | 'admin'
-  details: string
-  ipAddress?: string
-  userAgent?: string
-  performedBy?: string
-}
+import type { User } from '@/lib/api/types'
+import {
+  mapUserActivityEntry,
+  unwrapApiData,
+  unwrapApiList,
+  userActivityMatches,
+} from '@/lib/users/user-history'
 
 export default function UserActivityPage() {
   const params = useParams()
@@ -41,27 +37,14 @@ export default function UserActivityPage() {
   const userId = params.id as string
   const [searchQuery, setSearchQuery] = useState('')
 
-  // Fetch user and activity data
-  const { data: user, isLoading: userLoading } = useUser(userId)
+  // useUser returns { success, data }. Read the user record, not the envelope.
+  const { data: userResponse, isLoading: userLoading } = useUser(userId)
   const { data: activityData, isLoading: activityLoading } = useUserActivity(userId)
+  const user = unwrapApiData<User>(userResponse)
 
-  // Transform API data to match our interface
-  const activities: ActivityLog[] = activityData?.data?.map((entry: any) => ({
-    id: entry.id,
-    timestamp: new Date(entry.timestamp).toLocaleString(),
-    action: entry.action,
-    category: entry.category || 'account',
-    details: entry.details || entry.description || '',
-    ipAddress: entry.ipAddress,
-    userAgent: entry.userAgent,
-    performedBy: entry.performedBy || entry.performedByName
-  })) || []
-
-  // Filter activities based on search
-  const filteredActivities = activities.filter(activity => 
-    searchQuery === '' ||
-    activity.action.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    activity.details.toLowerCase().includes(searchQuery.toLowerCase())
+  const activities = unwrapApiList(activityData).map(mapUserActivityEntry)
+  const filteredActivities = activities.filter((activity) =>
+    userActivityMatches(activity, searchQuery)
   )
 
   if (userLoading || activityLoading) {

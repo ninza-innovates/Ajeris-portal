@@ -22,20 +22,12 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useState } from 'react'
-
-interface LoginHistory {
-  id: string
-  timestamp: string
-  status: 'success' | 'failed' | 'blocked'
-  ipAddress: string
-  location: string
-  device: string
-  deviceType: 'desktop' | 'mobile' | 'tablet'
-  browser: string
-  os: string
-  sessionDuration?: string
-  failureReason?: string
-}
+import type { User } from '@/lib/api/types'
+import {
+  mapLoginHistoryEntry,
+  unwrapApiData,
+  unwrapApiList,
+} from '@/lib/users/user-history'
 
 export default function LoginHistoryPage() {
   const params = useParams()
@@ -43,24 +35,12 @@ export default function LoginHistoryPage() {
   const userId = params.id as string
   const [dateRange, setDateRange] = useState({ start: '', end: '' })
 
-  // Fetch user and login history
-  const { data: user, isLoading: userLoading } = useUser(userId)
+  // useUser returns { success, data }. Read the user record, not the envelope.
+  const { data: userResponse, isLoading: userLoading } = useUser(userId)
   const { data: loginHistoryData, isLoading: historyLoading } = useUserLoginHistory(userId)
+  const user = unwrapApiData<User>(userResponse)
 
-  // Transform API data to match our interface
-  const loginHistory: LoginHistory[] = loginHistoryData?.data?.map((entry: any) => ({
-    id: entry.id,
-    timestamp: new Date(entry.timestamp).toLocaleString(),
-    status: entry.success ? 'success' : entry.blocked ? 'blocked' : 'failed',
-    ipAddress: entry.ipAddress || 'Unknown',
-    location: entry.location || 'Unknown Location',
-    device: entry.userAgent || 'Unknown Device',
-    deviceType: entry.deviceType || 'desktop',
-    browser: entry.browser || 'Unknown',
-    os: entry.os || 'Unknown',
-    sessionDuration: entry.sessionDuration,
-    failureReason: entry.failureReason
-  })) || []
+  const loginHistory = unwrapApiList(loginHistoryData).map(mapLoginHistoryEntry)
 
   if (userLoading || historyLoading) {
     return (
@@ -312,7 +292,7 @@ export default function LoginHistoryPage() {
           <CardContent>
             <p className="text-sm text-orange-700">
               This user has {failedLogins} failed login attempts and {blockedLogins} blocked attempts in the last 30 days.
-              {user.accountLocked && ' The account is currently locked due to multiple failed attempts.'}
+              {user.status === 'Locked' && ' The account is currently locked due to multiple failed attempts.'}
             </p>
             {!user.twoFactorEnabled && (
               <p className="text-sm text-orange-700 mt-2">
